@@ -14,11 +14,13 @@ from ..middleware import (
     IMPERSONATION_STARTED_KEY,
     IMPERSONATION_TARGET_KEY,
 )
+from ..models import SponsorAccount, SponsorCompany
 from ..services.session_state import AUTH_AT_KEY, LAST_ACTIVITY_KEY
 
 PASSWORD = 'ExamplePassword123!'
 ADMIN_LIMITS = settings.SESSION_TIMEOUTS['admin']
 SHARED_LIMITS = settings.SESSION_TIMEOUTS['shared_device']
+SPONSOR_LIMITS = settings.SESSION_TIMEOUTS['sponsor']
 
 
 class SessionTimeoutTests(APITestCase):
@@ -38,6 +40,12 @@ class SessionTimeoutTests(APITestCase):
         )
         cls.driver = create_driver(
             user=cls.driver_user, name='Driver One', status='approved'
+        )
+        cls.sponsor_user = User.objects.create_user(
+            username='sponsor.one', password=PASSWORD, email='sponsor@example.com'
+        )
+        SponsorAccount.objects.create(
+            user=cls.sponsor_user, company=SponsorCompany.objects.create(name='Idle Freight')
         )
 
     def setUp(self):
@@ -153,3 +161,32 @@ class SessionTimeoutTests(APITestCase):
         self.age(LAST_ACTIVITY_KEY, AUTH_AT_KEY, seconds=SHARED_LIMITS['idle'] + 1)
 
         self.assert_expired(self.client.get(self.me_url))
+
+    def test_sponsor_sign_in_reports_the_sponsor_idle_limit(self):
+        response = self.login('sponsor.one')
+
+        self.assertEqual(
+            response.data['session']['idle_timeout_seconds'], SPONSOR_LIMITS['idle']
+        )
+
+    def test_sponsor_on_a_trusted_device_is_signed_out_after_the_idle_limit(self):
+        self.login('sponsor.one')
+        self.client.post(self.check_url, {'trusted': True}, format='json')
+        self.age(LAST_ACTIVITY_KEY, AUTH_AT_KEY, seconds=SPONSOR_LIMITS['idle'] + 1)
+
+        self.assert_expired(self.client.get(self.me_url))
+
+    def test_sponsor_inside_the_idle_limit_stays_signed_in(self):
+        self.login('sponsor.one')
+        self.age(LAST_ACTIVITY_KEY, AUTH_AT_KEY, seconds=SPONSOR_LIMITS['idle'] - 60)
+
+        self.assertTrue(self.client.get(self.me_url).data['authenticated'])
+
+    def test_sponsor_on_a_shared_device_gets_the_stricter_limit(self):
+        self.login('sponsor.one')
+        answer = self.client.post(self.check_url, {'trusted': False}, format='json')
+
+        self.assertEqual(
+            answer.data['session']['idle_timeout_seconds'],
+            min(SHARED_LIMITS['idle'], SPONSOR_LIMITS['idle']),
+        )

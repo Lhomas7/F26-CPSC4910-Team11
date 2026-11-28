@@ -16,11 +16,12 @@ def now_ts():
 def timeout_policy(user, session):
     """The idle/absolute limits that apply to this session, or None.
 
-    When several apply (an admin on a shared device), the stricter of each wins.
+    When several apply (a sponsor on a shared device), the stricter of each wins.
     """
     applicable = []
-    if get_account_type(user) == 'admin':
-        applicable.append(settings.SESSION_TIMEOUTS['admin'])
+    account_type = get_account_type(user)
+    if account_type in ('admin', 'sponsor'):
+        applicable.append(settings.SESSION_TIMEOUTS[account_type])
     if session.get(DEVICE_MODE_KEY) == 'shared':
         applicable.append(settings.SESSION_TIMEOUTS['shared_device'])
     if not applicable:

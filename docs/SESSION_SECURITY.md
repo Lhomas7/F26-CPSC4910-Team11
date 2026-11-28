@@ -31,10 +31,12 @@ The check is deliberately minimal. It does not collect IP addresses, user-agent 
 | Session                               | Idle limit                             | Absolute limit                       |
 | ------------------------------------- | -------------------------------------- | ------------------------------------ |
 | Administrator                         | 15 minutes                             | 8 hours from sign-in, however active |
+| Sponsor                               | 30 minutes                             | None                                 |
 | Shared device (answered **No**)       | 15 minutes                             | Ends when the browser closes         |
-| Driver or sponsor on a trusted device | None (Django's default 2-week session) | None                                 |
+| Driver on a trusted device            | None (Django's default 2-week session) | None                                 |
 
-- If more than one row applies, such as an administrator on a shared device, the stricter limit wins.
+- If more than one row applies, such as an administrator or sponsor on a shared device, the stricter limit wins.
+- Sponsors are signed out after 30 minutes of inactivity even on a trusted device, so an account that manages drivers' points and personal details isn't left open on a computer others use.
 - The middleware runs before view-as handling, so an administrator viewing as a driver or sponsor keeps the administrator limits.
 - Activity is refreshed at most every 30 seconds to avoid writing the session on every request.
 - An expired session is deleted and the request gets `401` with `{"code": "session_expired"}`. `POST /api/logout/` still returns `204`, so the client can always clean up.

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { adjustDriverPoints } from 'api';
 import { announceNotificationsChanged } from 'app/notificationEvents';
@@ -29,6 +29,13 @@ export default function PointAdjustmentPanel({
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [validationFailed, setValidationFailed] = useState(false);
+  const confirmationRef = useRef(null);
+  const deducting = mode === 'deduct';
+
+  // Move keyboard and screen reader focus to the review step when it opens.
+  useEffect(() => {
+    if (confirming) confirmationRef.current?.focus();
+  }, [confirming]);
 
   const changeMode = (nextMode) => {
     setMode(nextMode);
@@ -72,7 +79,8 @@ export default function PointAdjustmentPanel({
       return;
     }
     setValidationFailed(false);
-    if (mode === 'deduct' && !confirming) {
+    // Every change, award or deduction, is reviewed before it is saved.
+    if (!confirming) {
       setConfirming(true);
       return;
     }
@@ -193,34 +201,46 @@ export default function PointAdjustmentPanel({
           </div>
           {confirming && (
             <div
-              className="point-confirmation"
+              ref={confirmationRef}
+              tabIndex={-1}
+              className={`point-confirmation${deducting ? '' : ' is-award'}`}
               role="alertdialog"
               aria-labelledby="point-confirmation-title"
+              aria-describedby="point-confirmation-summary"
             >
-              <strong id="point-confirmation-title">Confirm point deduction</strong>
-              <p>
-                Deduct {Number(amount).toLocaleString()} points from {driverName || 'this driver'}?
-                Their balance will go from {balance.toLocaleString()} to{' '}
-                {(balance - Number(amount)).toLocaleString()} points.
+              <strong id="point-confirmation-title">
+                {deducting ? 'Confirm point deduction' : 'Confirm point award'}
+              </strong>
+              <p id="point-confirmation-summary">
+                {deducting ? 'Deduct' : 'Award'} {Number(amount).toLocaleString()} points{' '}
+                {deducting ? 'from' : 'to'} {driverName || 'this driver'}? Their balance will go
+                from {balance.toLocaleString()} to{' '}
+                {(balance + (deducting ? -1 : 1) * Number(amount)).toLocaleString()} points.
               </p>
               <div className="point-confirmation-actions">
                 <button type="button" onClick={() => setConfirming(false)} disabled={saving}>
                   Go back
                 </button>
-                <button className="danger" type="submit" disabled={saving}>
-                  {saving ? 'Deducting…' : 'Confirm deduction'}
+                <button
+                  className={deducting ? 'danger' : 'primary'}
+                  type="submit"
+                  disabled={saving}
+                >
+                  {saving
+                    ? deducting
+                      ? 'Deducting…'
+                      : 'Awarding…'
+                    : deducting
+                      ? 'Confirm deduction'
+                      : 'Confirm award'}
                 </button>
               </div>
             </div>
           )}
           {!confirming && (
             <div className="point-adjustment-submit">
-              <button
-                className={mode === 'deduct' ? 'danger' : 'primary'}
-                type="submit"
-                disabled={saving}
-              >
-                {saving ? 'Saving…' : mode === 'award' ? 'Award points' : 'Review deduction'}
+              <button className={deducting ? 'danger' : 'primary'} type="submit" disabled={saving}>
+                {deducting ? 'Review deduction' : 'Review award'}
               </button>
             </div>
           )}

@@ -312,11 +312,13 @@ ADMIN_PASSWORD_RESET_COOLDOWN = int(os.environ.get('ADMIN_PASSWORD_RESET_COOLDOW
 # Server-enforced session limits, in seconds (accounts.middleware.
 # SessionTimeoutMiddleware). "idle" signs the user out after that long without a
 # request; "absolute" caps a session's total length however active it is. Admins
-# hold privileged access, and shared-device sessions (the user answered "No" to
-# the device question) may be left open for the next person. Other sessions keep
+# hold privileged access, sponsors manage drivers' points and personal details,
+# and shared-device sessions (the user answered "No" to the device question) may
+# be left open for the next person. Driver sessions on a trusted device keep
 # Django's default lifetime.
 SESSION_TIMEOUTS = {
     'admin': {'idle': 15 * 60, 'absolute': 8 * 60 * 60},
+    'sponsor': {'idle': 30 * 60, 'absolute': None},
     'shared_device': {'idle': 15 * 60, 'absolute': None},
 }
 
