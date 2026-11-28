@@ -22,7 +22,8 @@ function formatDate(isoDate) {
 /**
  * Point changes, newest first: the reason, when, who made it and the signed
  * amount. `showDriver` adds the driver's name (linked for sponsors), for lists
- * that mix several drivers.
+ * that mix several drivers. With `onUndo`, entries the server marks `can_undo`
+ * get an Undo button.
  */
 export default function PointHistoryList({
   entries,
@@ -31,6 +32,8 @@ export default function PointHistoryList({
   emptyText = 'No point changes yet.',
   detailStyle = false,
   showSponsor = false,
+  onUndo,
+  undoingId = null,
 }) {
   if (!entries.length) return <p className="point-history-empty">{emptyText}</p>;
 
@@ -54,7 +57,7 @@ export default function PointHistoryList({
                   <span
                     className={`badge point-history-type ${deduction ? 'badge-danger' : 'badge-success'}`}
                   >
-                    {deduction ? 'Deduction' : 'Award'}
+                    {entry.is_purchase ? 'Reward purchase' : deduction ? 'Deduction' : 'Award'}
                   </span>
                   {amount}
                 </div>
@@ -76,6 +79,20 @@ export default function PointHistoryList({
               </span>
               {showSponsor && entry.sponsor_name && (
                 <span className="point-history-org">{entry.sponsor_name}</span>
+              )}
+              {onUndo && entry.can_undo && (
+                <button
+                  className="button point-history-undo"
+                  type="button"
+                  onClick={() => onUndo(entry)}
+                  disabled={undoingId !== null}
+                  aria-label={`Undo ${deduction ? 'deduction' : 'award'} of ${Math.abs(entry.point_change).toLocaleString()} points: ${entry.reason}`}
+                >
+                  {undoingId === entry.id ? 'Undoing…' : 'Undo'}
+                </button>
+              )}
+              {onUndo && entry.is_purchase && (
+                <span className="point-history-undo-note">Reward purchases can’t be undone.</span>
               )}
             </div>
             {!detailStyle && amount}

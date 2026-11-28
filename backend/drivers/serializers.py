@@ -13,7 +13,7 @@ from .models import (
     PointTransaction,
     SponsorBehavior,
 )
-from .services import MAX_POINT_ADJUSTMENT, MAX_POINT_REASON_LENGTH
+from .services import MAX_POINT_ADJUSTMENT, MAX_POINT_REASON_LENGTH, can_undo, is_purchase
 from .services.reasons import MAX_REASON_LENGTH, normalize_reason
 
 
@@ -173,6 +173,8 @@ class PointHistorySerializer(serializers.ModelSerializer):
     driver_name = serializers.CharField(source='driver.name', read_only=True)
     sponsor_name = serializers.CharField(source='sponsor.name', read_only=True)
     changed_by_name = serializers.SerializerMethodField()
+    can_undo = serializers.SerializerMethodField()
+    is_purchase = serializers.SerializerMethodField()
 
     class Meta:
         model = PointTransaction
@@ -185,11 +187,20 @@ class PointHistorySerializer(serializers.ModelSerializer):
             'reason',
             'changed_by_name',
             'changed_at',
+            'can_undo',
+            'is_purchase',
         )
         read_only_fields = fields
 
     def get_changed_by_name(self, transaction):
         return _display_name(transaction.changed_by_user)
+
+    def get_can_undo(self, transaction):
+        # Only the sponsor organization that made an adjustment may undo it.
+        return bool(self.context.get('sponsor_view')) and can_undo(transaction)
+
+    def get_is_purchase(self, transaction):
+        return is_purchase(transaction)
 
 
 class DriverRemovalRequestSerializer(serializers.Serializer):

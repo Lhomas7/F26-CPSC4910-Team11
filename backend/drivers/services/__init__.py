@@ -14,6 +14,9 @@ from .points import (
     PointAdjustmentError,
     PointAdjustmentResult,
     adjust_driver_points,
+    can_undo,
+    is_purchase,
+    undo_point_adjustment,
 )
 
 __all__ = (
@@ -23,6 +26,9 @@ __all__ = (
     'PointAdjustmentError',
     'PointAdjustmentResult',
     'adjust_driver_points',
+    'can_undo',
+    'is_purchase',
+    'undo_point_adjustment',
     'admin_assign_sponsors',
     'admin_remove_sponsor',
     'apply_to_sponsors',

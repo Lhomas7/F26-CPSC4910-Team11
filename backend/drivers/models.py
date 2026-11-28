@@ -116,8 +116,21 @@ class DriverSponsorMembership(models.Model):
         return self.status in self.ACTIVE_STATUSES
 
 
+class ActivePointTransactionManager(models.Manager):
+    """Point changes that count: an undone adjustment is kept only for auditing."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(undone_at__isnull=True)
+
+
 class PointTransaction(models.Model):
-    """An auditable, signed change to a driver's point balance."""
+    """An auditable, signed change to a driver's point balance.
+
+    A sponsor may undo an adjustment. The row is kept, marked undone, and left
+    out of every balance and history through the default manager. Reverse
+    relations such as driver.point_transactions use it too. `all_objects`
+    includes undone rows for auditing.
+    """
 
     driver = models.ForeignKey(
         Driver,
@@ -138,9 +151,22 @@ class PointTransaction(models.Model):
     point_change = models.IntegerField()
     reason = models.CharField(max_length=500)
     changed_at = models.DateTimeField(auto_now_add=True)
+    undone_at = models.DateTimeField(null=True, blank=True)
+    undone_by_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='point_transactions_undone',
+    )
+
+    objects = ActivePointTransactionManager()
+    all_objects = models.Manager()
 
     class Meta:
         ordering = ('-changed_at', '-id')
+        # Saves and deletion checks always see undone rows too.
+        base_manager_name = 'all_objects'
         constraints = [
             models.CheckConstraint(
                 condition=~models.Q(point_change=0),

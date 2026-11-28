@@ -41,6 +41,7 @@ from .services import (
     approve_driver_application,
     link_driver_to_sponsor,
     remove_driver_from_sponsor,
+    undo_point_adjustment,
 )
 
 MAX_POINT_HISTORY_LIMIT = 200
@@ -254,7 +255,9 @@ class PointHistoryView(generics.ListAPIView):
     def get_queryset(self):
         user = self.request.user
         account_type = get_account_type(user)
-        queryset = PointTransaction.objects.select_related('driver', 'sponsor', 'changed_by_user')
+        queryset = PointTransaction.objects.select_related(
+            'driver', 'sponsor', 'changed_by_user'
+        )
         if account_type == 'sponsor':
             queryset = queryset.filter(sponsor=user.sponsor_account.company)
             driver_id = self.request.query_params.get('driver')
@@ -275,6 +278,41 @@ class PointHistoryView(generics.ListAPIView):
         if limit and limit.isdigit():
             queryset = queryset[: min(int(limit), MAX_POINT_HISTORY_LIMIT)]
         return queryset
+
+    def get_serializer_context(self):
+        return {
+            **super().get_serializer_context(),
+            'sponsor_view': get_account_type(self.request.user) == 'sponsor',
+        }
+
+
+class PointUndoView(APIView):
+    """A sponsor undoes one of their organization's point adjustments.
+
+    The change disappears from history and the balance; the row is kept for
+    auditing. Another organization's change looks the same as a missing one.
+    """
+
+    permission_classes = [IsAuthenticated, SponsorAccount, MFAEnrolled]
+
+    def post(self, request, pk):
+        if getattr(request, 'impersonation_active', False):
+            raise PermissionDenied('Stop viewing as this user before undoing point changes.')
+        try:
+            balance = undo_point_adjustment(transaction_id=pk, changed_by_user=request.user)
+        except PointAdjustmentError as error:
+            response_status = (
+                status.HTTP_404_NOT_FOUND
+                if error.code == 'transaction_not_found'
+                else status.HTTP_403_FORBIDDEN
+                if error.code == 'not_sponsor'
+                else status.HTTP_400_BAD_REQUEST
+            )
+            return Response(
+                {error.field: error.message, 'code': error.code}, status=response_status
+            )
+        logger.info('Sponsor user %s undid point change %s.', request.user.pk, pk)
+        return Response({'id': pk, 'balance': balance})
 
 
 @method_decorator(never_cache, name='dispatch')

@@ -29,6 +29,7 @@ const history = [
     reason: 'Late log',
     changed_by_name: 'Pat Sponsor',
     changed_at: '2026-10-05T12:00:00Z',
+    can_undo: true,
   },
   {
     id: 1,
@@ -38,6 +39,7 @@ const history = [
     reason: 'Clean inspection',
     changed_by_name: 'Pat Sponsor',
     changed_at: '2026-10-01T12:00:00Z',
+    can_undo: false,
   },
 ];
 
@@ -263,4 +265,65 @@ test('shows server field errors in the edit dialog', async () => {
 
   expect(await within(dialog).findByText('Enter a valid phone number.')).toBeInTheDocument();
   expect(within(dialog).getByLabelText('Phone')).toHaveAttribute('aria-invalid', 'true');
+});
+
+test('undoes a deduction after confirming and refreshes the balance and history', async () => {
+  api.undoPointChange.mockResolvedValue({ id: 2, balance: 135 });
+  renderDetail();
+
+  expect(
+    await screen.findByRole('button', { name: 'Undo deduction of 10 points: Late log' }),
+  ).toBeInTheDocument();
+  // Only changes the server allows to be undone get the button.
+  expect(screen.getAllByRole('button', { name: /^Undo / })).toHaveLength(1);
+  api.getPointHistory.mockResolvedValue([history[1]]);
+  fireEvent.click(screen.getByRole('button', { name: 'Undo deduction of 10 points: Late log' }));
+
+  const dialog = screen.getByRole('dialog', { name: 'Undo this deduction?' });
+  expect(api.undoPointChange).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Undo change' }));
+
+  expect(
+    await screen.findByText('The 10-point deduction was undone and the points were returned.'),
+  ).toBeInTheDocument();
+  expect(api.undoPointChange).toHaveBeenCalledWith(2);
+  expect(screen.getByLabelText('Current balance: 135 points')).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText('Late log')).not.toBeInTheDocument());
+});
+
+test('shows why an award could not be undone', async () => {
+  api.getPointHistory.mockResolvedValue([{ ...history[1], can_undo: true }]);
+  api.undoPointChange.mockRejectedValue(
+    new ApiError('The driver has already spent these points, so this award cannot be undone.', 400),
+  );
+  renderDetail();
+
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Undo award of 135 points: Clean inspection' }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Undo change' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('already spent these points');
+  expect(screen.getByText('Clean inspection')).toBeInTheDocument();
+});
+
+test('labels reward purchases and explains they cannot be undone', async () => {
+  api.getPointHistory.mockResolvedValue([
+    {
+      ...history[0],
+      id: 3,
+      reason: 'Reward purchase: Travel Mug',
+      is_purchase: true,
+      can_undo: false,
+    },
+    history[0],
+  ]);
+  renderDetail();
+
+  expect(await screen.findByText('Reward purchase')).toBeInTheDocument();
+  expect(screen.getByText('Reward purchases can’t be undone.')).toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: /^Undo / })).toHaveLength(1);
+  expect(
+    screen.getByRole('button', { name: 'Undo deduction of 10 points: Late log' }),
+  ).toBeInTheDocument();
 });

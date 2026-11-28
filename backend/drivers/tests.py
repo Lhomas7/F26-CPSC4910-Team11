@@ -1670,3 +1670,145 @@ class SponsorDriverProfileTests(RoleScopedDriverTestData):
         )
 
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+
+class PointUndoTests(RoleScopedDriverTestData):
+    """Sponsors undo their own adjustments; undone changes leave history and balances."""
+
+    def entry(self, change):
+        return PointTransaction.objects.get(
+            driver=self.approved, sponsor=self.company, point_change=change
+        )
+
+    def undo(self, entry):
+        return self.client.post(reverse('point-undo', kwargs={'pk': entry.pk}))
+
+    def history(self):
+        return self.client.get(reverse('point-history'), {'driver': self.approved.pk}).data
+
+    def detail(self):
+        return self.client.get(reverse('driver-detail', kwargs={'pk': self.approved.pk})).data
+
+    def test_undoing_an_award_removes_it_from_history_and_the_balance(self):
+        award = adjust_driver_points(
+            driver=self.approved,
+            changed_by_user=self.sponsor_user,
+            point_change=25,
+            reason='Entered by mistake',
+        ).transaction
+        self.client.force_authenticate(self.sponsor_user)
+
+        response = self.undo(award)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data, {'id': award.pk, 'balance': 40})
+        self.assertEqual(self.detail()['point_balance'], 40)
+        self.assertEqual([row['point_change'] for row in self.history()], [-10, 50])
+        award.refresh_from_db()
+        self.assertIsNotNone(award.undone_at)
+        self.assertEqual(award.undone_by_user, self.sponsor_user)
+        # The row is kept for auditing.
+        self.assertTrue(PointTransaction.all_objects.filter(pk=award.pk).exists())
+
+    def test_undoing_a_deduction_gives_the_points_back(self):
+        self.client.force_authenticate(self.sponsor_user)
+
+        response = self.undo(self.entry(-10))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['balance'], 50)
+        self.assertEqual(self.detail()['point_balance'], 50)
+        self.assertEqual([row['point_change'] for row in self.history()], [50])
+        self.assertEqual(self.approved.point_balance_for(self.company.pk), 50)
+
+    def test_the_driver_no_longer_sees_an_undone_change(self):
+        self.client.force_authenticate(self.sponsor_user)
+        self.undo(self.entry(-10))
+
+        self.client.force_authenticate(self.approved.user)
+        rows = self.client.get(reverse('point-history')).data
+
+        self.assertEqual([row['point_change'] for row in rows], [50])
+        self.assertTrue(all(row['can_undo'] is False for row in rows))
+        sponsors = self.client.get(reverse('driver-sponsors')).data['memberships']
+        self.assertEqual(sponsors[0]['point_balance'], 50)
+
+    def test_an_award_already_spent_cannot_be_undone(self):
+        adjust_driver_points(
+            driver=self.approved,
+            changed_by_user=self.sponsor_user,
+            point_change=-35,
+            reason='Spent most of it',
+        )
+        self.client.force_authenticate(self.sponsor_user)
+
+        response = self.undo(self.entry(50))
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data['code'], 'insufficient_points')
+        self.assertIsNone(self.entry(50).undone_at)
+        self.assertEqual(self.approved.point_balance_for(self.company.pk), 5)
+
+    def test_reward_purchases_cannot_be_undone(self):
+        from .services.points import spend_driver_points
+
+        purchase = spend_driver_points(
+            driver=self.approved, sponsor_id=self.company.pk, point_cost=5, reason='Travel Mug'
+        ).transaction
+        self.client.force_authenticate(self.sponsor_user)
+
+        rows = {row['id']: row['can_undo'] for row in self.history()}
+        response = self.undo(purchase)
+
+        self.assertFalse(rows[purchase.pk])
+        self.assertTrue(rows[self.entry(50).pk])
+        kinds = {row['id']: row['is_purchase'] for row in self.history()}
+        self.assertEqual((kinds[purchase.pk], kinds[self.entry(-10).pk]), (True, False))
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data['code'], 'not_an_adjustment')
+
+    def test_an_undo_cannot_be_repeated(self):
+        self.client.force_authenticate(self.sponsor_user)
+        deduction = self.entry(-10)
+        self.undo(deduction)
+
+        response = self.undo(deduction)
+
+        # Undone changes are invisible, so a second undo finds nothing.
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(self.approved.point_balance_for(self.company.pk), 50)
+
+    def test_other_organizations_changes_look_missing(self):
+        outsider_entry = PointTransaction.objects.get(driver=self.outsider)
+        self.client.force_authenticate(self.sponsor_user)
+
+        self.assertEqual(self.undo(outsider_entry).status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(
+            self.client.post(reverse('point-undo', kwargs={'pk': 999999})).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        outsider_entry.refresh_from_db()
+        self.assertIsNone(outsider_entry.undone_at)
+
+    def test_drivers_admins_and_view_as_cannot_undo(self):
+        deduction = self.entry(-10)
+        for user in (self.approved.user, self.admin_user):
+            with self.subTest(user=user.username):
+                self.client.force_authenticate(user)
+                self.assertEqual(self.undo(deduction).status_code, status.HTTP_403_FORBIDDEN)
+        self.client.force_authenticate(None)
+        self.client.force_login(self.admin_user)
+        self.client.post(
+            reverse('accounts:admin-impersonation-start', args=[self.sponsor_user.pk])
+        )
+        self.assertEqual(self.undo(deduction).status_code, status.HTTP_403_FORBIDDEN)
+        self.assertIsNone(self.entry(-10).undone_at)
+
+    def test_a_driver_with_undone_history_is_still_protected_from_deletion(self):
+        self.client.force_authenticate(self.sponsor_user)
+        self.undo(self.entry(-10))
+        self.undo(self.entry(50))
+        self.assertFalse(PointTransaction.objects.filter(driver=self.approved).exists())
+
+        with self.assertRaises(ProtectedError):
+            self.approved.delete()

@@ -1,8 +1,9 @@
 import { useCallback, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
-import { approveDriver, getDriver, getPointHistory } from 'api';
+import { approveDriver, getDriver, getPointHistory, undoPointChange } from 'api';
 import PageHeader from 'app/PageHeader';
+import ConfirmDialog from 'components/feedback/ConfirmDialog';
 import Skeleton from 'components/feedback/Skeleton';
 import StatePanel from 'components/feedback/StatePanel';
 import Avatar from 'components/primitives/Avatar';
@@ -22,6 +23,9 @@ export default function DriverDetailPage() {
   const [approveError, setApproveError] = useState('');
   const [removing, setRemoving] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [undoTarget, setUndoTarget] = useState(null);
+  const [undoingId, setUndoingId] = useState(null);
+  const [undoError, setUndoError] = useState('');
   const [notice, setNotice] = useState('');
 
   const {
@@ -51,6 +55,29 @@ export default function DriverDetailPage() {
       setApproveError(requestError.message || 'The driver could not be approved. Try again.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const undo = async () => {
+    const entry = undoTarget;
+    setUndoingId(entry.id);
+    setNotice('');
+    setUndoError('');
+    try {
+      const result = await undoPointChange(entry.id);
+      setDriver((current) => ({ ...current, point_balance: result.balance }));
+      const amount = Math.abs(entry.point_change).toLocaleString();
+      setNotice(
+        entry.point_change > 0
+          ? `The ${amount}-point award was undone and removed from history.`
+          : `The ${amount}-point deduction was undone and the points were returned.`,
+      );
+      await loadHistory();
+    } catch (requestError) {
+      setUndoError(requestError.message || 'The point change could not be undone.');
+    } finally {
+      setUndoTarget(null);
+      setUndoingId(null);
     }
   };
 
@@ -112,9 +139,9 @@ export default function DriverDetailPage() {
           <DriverDetailSkeleton />
         ) : (
           <>
-            {approveError && (
+            {(approveError || undoError) && (
               <p className="banner banner-error" role="alert">
-                {approveError}
+                {approveError || undoError}
               </p>
             )}
             <DriverWorkspace
@@ -129,6 +156,11 @@ export default function DriverDetailPage() {
                 loadHistory();
               }}
               onRetryHistory={loadHistory}
+              onUndo={(entry) => {
+                setUndoError('');
+                setUndoTarget(entry);
+              }}
+              undoingId={undoingId}
               onRemove={() => setRemoving(true)}
               onEdit={() => {
                 setNotice('');
@@ -138,6 +170,17 @@ export default function DriverDetailPage() {
           </>
         )}
       </main>
+
+      {undoTarget && (
+        <ConfirmDialog
+          title={undoTarget.point_change > 0 ? 'Undo this award?' : 'Undo this deduction?'}
+          message={`${Math.abs(undoTarget.point_change).toLocaleString()} points for “${undoTarget.reason}” will be ${undoTarget.point_change > 0 ? 'taken back' : 'returned'}, and the change will no longer appear in ${driver.name}'s history.`}
+          confirmLabel="Undo change"
+          busy={undoingId !== null}
+          onConfirm={undo}
+          onCancel={() => setUndoTarget(null)}
+        />
+      )}
 
       {editing && (
         <EditDriverDialog
@@ -171,6 +214,8 @@ function DriverWorkspace({
   onApprove,
   onAdjust,
   onRetryHistory,
+  onUndo,
+  undoingId,
   onRemove,
   onEdit,
 }) {
@@ -303,6 +348,8 @@ function DriverWorkspace({
               detailStyle
               entries={history}
               emptyText={`No point changes for ${driver.name} yet.`}
+              onUndo={onUndo}
+              undoingId={undoingId}
             />
           ) : (
             <p className="point-history-empty" role="status">

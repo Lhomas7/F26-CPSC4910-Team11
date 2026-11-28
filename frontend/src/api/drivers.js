@@ -52,6 +52,11 @@ export function getPointHistory({ driver, limit } = {}) {
   return request(`/points/${query ? `?${query}` : ''}`).then(readJson);
 }
 
+/** Undo one of your organization's point adjustments; it leaves history and the balance. */
+export function undoPointChange(transactionId) {
+  return request(`/points/${transactionId}/undo/`, { method: 'POST' }).then(readJson);
+}
+
 /** Reject a pending driver or drop an approved one; the server records the reason. */
 export function removeDriver(driverId, reason) {
   return request(`/sponsor/drivers/${driverId}/remove/`, { method: 'POST', body: { reason } }).then(

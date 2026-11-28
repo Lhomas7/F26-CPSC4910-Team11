@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from django.db import transaction
+from django.utils import timezone
 
 from accounts.models import SponsorCompany
 from accounts.services.notify import notify_point_change, notify_sponsors_of_point_change
@@ -216,3 +217,76 @@ def spend_driver_points(*, driver, sponsor_id, point_cost, reason):
         reason=reason,
     )
     return PointAdjustmentResult(transaction=entry, balance=resulting_balance)
+
+
+def is_purchase(entry):
+    """Whether a point change is the driver spending points on rewards.
+
+    Purchases are recorded with the driver as the actor; every other change is
+    an adjustment made by a sponsor or an administrator.
+    """
+    return entry.changed_by_user_id == entry.driver.user_id
+
+
+def can_undo(entry):
+    """Whether a point change is a sponsor's adjustment that may still be undone.
+
+    Undoing a purchase would hand back points for a reward already ordered.
+    """
+    return entry.undone_at is None and not is_purchase(entry)
+
+
+@transaction.atomic
+def undo_point_adjustment(*, transaction_id, changed_by_user):
+    """Undo one of the sponsor organization's point adjustments.
+
+    The adjustment is marked undone, so it no longer counts toward the balance
+    or appears in history, but the row stays for auditing. Undoing an award the
+    driver has already spent would leave a negative balance, so it is refused.
+    Returns the driver's resulting balance with that sponsor.
+    """
+    company_id = _sponsor_company_id(changed_by_user)
+    entry = (
+        PointTransaction.objects.select_related('driver')
+        .filter(pk=transaction_id, sponsor_id=company_id)
+        .first()
+    )
+    if entry is None:
+        raise PointAdjustmentError(
+            'detail', 'That point change was not found.', code='transaction_not_found'
+        )
+    # Lock the driver first, as every balance change does, then re-read the row.
+    Driver.objects.select_for_update().get(pk=entry.driver_id)
+    entry = PointTransaction.all_objects.select_for_update().select_related('driver').get(
+        pk=entry.pk
+    )
+    if entry.undone_at is not None:
+        raise PointAdjustmentError(
+            'detail', 'That point change was already undone.', code='already_undone'
+        )
+    if not can_undo(entry):
+        raise PointAdjustmentError(
+            'detail',
+            'Reward purchases cannot be undone here.',
+            code='not_an_adjustment',
+        )
+    if not DriverSponsorMembership.objects.filter(
+        driver_id=entry.driver_id,
+        sponsor_id=company_id,
+        status__in=DriverSponsorMembership.ACTIVE_STATUSES,
+    ).exists():
+        raise PointAdjustmentError(
+            'detail', 'That point change was not found.', code='transaction_not_found'
+        )
+
+    balance = entry.driver.point_balance_for(company_id) - entry.point_change
+    if balance < 0:
+        raise PointAdjustmentError(
+            'detail',
+            'The driver has already spent these points, so this award cannot be undone.',
+            code='insufficient_points',
+        )
+    entry.undone_at = timezone.now()
+    entry.undone_by_user = changed_by_user
+    entry.save(update_fields=['undone_at', 'undone_by_user'])
+    return balance
