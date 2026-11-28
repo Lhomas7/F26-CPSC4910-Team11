@@ -78,9 +78,15 @@ notice. Detection occurs on the next API request; idle polling is not added.
 
 View-As shows the application exactly as the user sees it, and the administrator
 can walk through that user's flows. As a Driver, that includes applying to
-sponsors, switching the active sponsor, and using the cart and checkout. Changes
-that belong only to the account owner stay blocked with `403`: the user's own
-profile, password, MFA, and notifications, plus every `/api/admin/` write.
+sponsors, switching the active sponsor, and using the cart and checkout. As a
+Sponsor, it includes approving and removing drivers, awarding, deducting, and
+undoing points, editing driver details, notes, and alerts, point behaviors, the
+catalog, and the organization's details, exchange rate, and point limits.
+
+Changes that belong only to the account owner stay blocked with `403`: the
+user's own profile, password, MFA, and notifications, plus every `/api/admin/`
+write. Sponsor team membership (activating or deactivating teammates) and bulk
+uploads also stay blocked.
 
 Each successful change made during View-As (any non-GET `/api/` request other
 than stopping View-As or signing out) is recorded as an `AdminImpersonationEvent`

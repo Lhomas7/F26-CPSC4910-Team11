@@ -26,7 +26,12 @@ logger = logging.getLogger(__name__)
 
 
 def refuse_while_viewing_as(request, action):
-    """An administrator viewing as a sponsor must not change that sponsor's data."""
+    """Refuse a change an administrator viewing as a sponsor must not make.
+
+    Used only for team membership and bulk uploads. An administrator viewing as
+    a sponsor can otherwise run the sponsor's program, and each change is
+    audited by AdminImpersonationMiddleware.
+    """
     if getattr(request, 'impersonation_active', False):
         raise PermissionDenied(f'Stop viewing as this user before {action}.')
 
@@ -45,11 +50,6 @@ class SponsorOrganizationView(APIView):
         if self.request.method not in SAFE_METHODS:
             return [IsAuthenticated(), SponsorAccount(), MFAEnrolled()]
         return super().get_permissions()
-
-    def initial(self, request, *args, **kwargs):
-        super().initial(request, *args, **kwargs)
-        if request.method not in SAFE_METHODS:
-            refuse_while_viewing_as(request, 'changing organization details')
 
     def get_company(self):
         user = self.request.user
@@ -88,7 +88,6 @@ class SponsorPricingView(APIView):
         return Response(SponsorPricingSerializer(request.user.sponsor_account.company).data)
 
     def patch(self, request):
-        refuse_while_viewing_as(request, 'changing the point exchange rate')
         company = request.user.sponsor_account.company
         serializer = SponsorPricingSerializer(company, data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -112,7 +111,6 @@ class SponsorPointLimitsView(APIView):
         return Response(SponsorPointLimitsSerializer(request.user.sponsor_account.company).data)
 
     def patch(self, request):
-        refuse_while_viewing_as(request, 'changing point limits')
         company = request.user.sponsor_account.company
         serializer = SponsorPointLimitsSerializer(company, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)

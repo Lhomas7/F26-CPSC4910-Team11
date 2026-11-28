@@ -74,10 +74,10 @@ test("shows the driver's own alert settings read-only", async () => {
   expect(within(section).queryByRole('checkbox')).not.toBeInTheDocument();
 });
 
-test('alert choices cannot be changed during View-as', async () => {
+test('alert choices can be changed during View-As', async () => {
   useAuth.mockReturnValue({ user: { account_type: 'sponsor', impersonation: { active: true } } });
   renderPanel();
 
   await waitFor(() => expect(api.getDriverAlerts).toHaveBeenCalled());
-  expect(screen.getByRole('checkbox', { name: 'Jamie Rivera gains points' })).toBeDisabled();
+  expect(await screen.findByRole('checkbox', { name: 'Jamie Rivera gains points' })).toBeEnabled();
 });

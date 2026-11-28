@@ -5,7 +5,7 @@ from rest_framework.test import APITestCase
 
 from drivers.testing import create_driver
 
-from ..models import SponsorAccount, SponsorCompany
+from ..models import AdminImpersonationEvent, SponsorAccount, SponsorCompany
 from .common import enroll_totp
 
 PASSWORD = 'ExamplePassword123!'
@@ -331,7 +331,7 @@ class SponsorPricingTests(APITestCase):
         self.company.refresh_from_db()
         self.assertEqual(self.company.points_per_dollar, 100)
 
-    def test_admin_viewing_as_the_sponsor_cannot_change_the_rate(self):
+    def test_admin_viewing_as_the_sponsor_can_change_the_rate_and_it_is_audited(self):
         admin = get_user_model().objects.create_user(username='pricing.admin', is_staff=True)
         enroll_totp(admin)
         self.client.force_login(admin)
@@ -345,9 +345,14 @@ class SponsorPricingTests(APITestCase):
             self.url, {'points_per_dollar': 1}, content_type='application/json'
         )
 
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.company.refresh_from_db()
-        self.assertEqual(self.company.points_per_dollar, 100)
+        self.assertEqual(self.company.points_per_dollar, 1)
+        self.assertTrue(
+            AdminImpersonationEvent.objects.filter(
+                admin=admin, target=self.sponsor, action='action', reason=f'PATCH {self.url}'
+            ).exists()
+        )
 
 
 class SponsorPointLimitsTests(APITestCase):

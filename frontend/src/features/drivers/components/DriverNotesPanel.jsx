@@ -1,7 +1,6 @@
 import { useCallback, useState } from 'react';
 
 import { addDriverNote, deleteDriverNote, getDriverNotes } from 'api';
-import { useAuth } from 'auth/AuthContext';
 import ConfirmDialog from 'components/feedback/ConfirmDialog';
 import useApiRequest from 'hooks/useApiRequest';
 
@@ -13,8 +12,6 @@ const noteDateFormat = new Intl.DateTimeFormat('en-US', {
 
 /** Internal notes shared by the sponsor users at this organization. Drivers never see them. */
 export default function DriverNotesPanel({ driverId, driverName }) {
-  const { user } = useAuth();
-  const viewingAs = Boolean(user?.impersonation?.active);
   const {
     data: notes,
     setData: setNotes,
@@ -70,36 +67,34 @@ export default function DriverNotesPanel({ driverId, driverName }) {
         </p>
       </header>
       <div className="driver-notes-body">
-        {!viewingAs && (
-          <form className="driver-notes-form" onSubmit={submit} noValidate>
-            <label htmlFor="driver-note-body">Add a note</label>
-            <textarea
-              id="driver-note-body"
-              value={draft}
-              maxLength={MAX_NOTE_LENGTH}
-              rows={3}
-              onChange={(event) => {
-                setDraft(event.target.value);
-                setError('');
-              }}
-              aria-invalid={Boolean(error)}
-              aria-describedby="driver-note-hint"
-              disabled={busy}
-            />
-            <div className="driver-notes-form-footer">
-              <small
-                id="driver-note-hint"
-                className={error ? 'error' : ''}
-                role={error ? 'alert' : undefined}
-              >
-                {error || `${draft.length}/${MAX_NOTE_LENGTH}`}
-              </small>
-              <button className="button button-primary" type="submit" disabled={busy}>
-                {busy && !deleting ? 'Saving…' : 'Save note'}
-              </button>
-            </div>
-          </form>
-        )}
+        <form className="driver-notes-form" onSubmit={submit} noValidate>
+          <label htmlFor="driver-note-body">Add a note</label>
+          <textarea
+            id="driver-note-body"
+            value={draft}
+            maxLength={MAX_NOTE_LENGTH}
+            rows={3}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setError('');
+            }}
+            aria-invalid={Boolean(error)}
+            aria-describedby="driver-note-hint"
+            disabled={busy}
+          />
+          <div className="driver-notes-form-footer">
+            <small
+              id="driver-note-hint"
+              className={error ? 'error' : ''}
+              role={error ? 'alert' : undefined}
+            >
+              {error || `${draft.length}/${MAX_NOTE_LENGTH}`}
+            </small>
+            <button className="button button-primary" type="submit" disabled={busy}>
+              {busy && !deleting ? 'Saving…' : 'Save note'}
+            </button>
+          </div>
+        </form>
         {status === 'error' || status === 'forbidden' || status === 'not-found' ? (
           <div className="driver-history-error" role="alert">
             <strong>Notes couldn&apos;t be loaded</strong>
@@ -126,7 +121,7 @@ export default function DriverNotesPanel({ driverId, driverName }) {
                       {noteDateFormat.format(new Date(note.created_at))}
                     </time>
                   </span>
-                  {note.is_author && !viewingAs && (
+                  {note.is_author && (
                     <button
                       className="button driver-note-delete"
                       type="button"

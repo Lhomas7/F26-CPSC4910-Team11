@@ -10,6 +10,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from accounts.models import (
+    AdminImpersonationEvent,
     DriverNotificationPreferences,
     Notification,
     SponsorAccount,
@@ -1792,7 +1793,7 @@ class SponsorDriverProfileTests(RoleScopedDriverTestData):
         self.approved.refresh_from_db()
         self.assertEqual(self.approved.name, 'Avery Approved')
 
-    def test_admin_viewing_as_the_sponsor_cannot_edit(self):
+    def test_admin_viewing_as_the_sponsor_can_edit(self):
         self.client.force_login(self.admin_user)
         started = self.client.post(
             reverse('accounts:admin-impersonation-start', args=[self.sponsor_user.pk])
@@ -1800,10 +1801,15 @@ class SponsorDriverProfileTests(RoleScopedDriverTestData):
         self.assertEqual(started.status_code, status.HTTP_200_OK)
 
         response = self.client.patch(
-            self.url(self.approved), {'name': 'X'}, content_type='application/json'
+            self.url(self.approved), {'name': 'Renamed Driver'}, content_type='application/json'
         )
 
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertTrue(
+            AdminImpersonationEvent.objects.filter(
+                admin=self.admin_user, target=self.sponsor_user, action='action'
+            ).exists()
+        )
 
 
 class PointUndoTests(RoleScopedDriverTestData):
@@ -1924,7 +1930,7 @@ class PointUndoTests(RoleScopedDriverTestData):
         outsider_entry.refresh_from_db()
         self.assertIsNone(outsider_entry.undone_at)
 
-    def test_drivers_admins_and_view_as_cannot_undo(self):
+    def test_drivers_and_admins_cannot_undo_but_view_as_can(self):
         deduction = self.entry(-10)
         for user in (self.approved.user, self.admin_user):
             with self.subTest(user=user.username):
@@ -1935,8 +1941,9 @@ class PointUndoTests(RoleScopedDriverTestData):
         self.client.post(
             reverse('accounts:admin-impersonation-start', args=[self.sponsor_user.pk])
         )
-        self.assertEqual(self.undo(deduction).status_code, status.HTTP_403_FORBIDDEN)
-        self.assertIsNone(self.entry(-10).undone_at)
+        self.assertEqual(self.undo(deduction).status_code, status.HTTP_200_OK)
+        undone = PointTransaction.all_objects.get(pk=deduction.pk)
+        self.assertIsNotNone(undone.undone_at)
 
     def test_a_driver_with_undone_history_is_still_protected_from_deletion(self):
         self.client.force_authenticate(self.sponsor_user)
@@ -2048,7 +2055,7 @@ class DriverNoteTests(RoleScopedDriverTestData):
 
         self.assertEqual(notes[0]['author_name'], 'Former sponsor user')
 
-    def test_admin_viewing_as_the_sponsor_can_read_but_not_write(self):
+    def test_admin_viewing_as_the_sponsor_can_write_notes_as_the_sponsor(self):
         self.write('Existing')
         self.client.force_authenticate(None)
         self.client.force_login(self.admin_user)
@@ -2060,5 +2067,10 @@ class DriverNoteTests(RoleScopedDriverTestData):
         response = self.client.post(
             self.url(), {'body': 'From admin'}, content_type='application/json'
         )
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
-        self.assertEqual(DriverNote.objects.count(), 1)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(DriverNote.objects.count(), 2)
+        self.assertTrue(
+            AdminImpersonationEvent.objects.filter(
+                admin=self.admin_user, target=self.sponsor_user, action='action'
+            ).exists()
+        )

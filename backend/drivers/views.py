@@ -166,8 +166,6 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=['patch'])
     def profile(self, request, pk=None):
         """Change a driver's name or phone, or this organization's own details about them."""
-        if getattr(request, 'impersonation_active', False):
-            raise PermissionDenied("Stop viewing as this user before changing a driver's details.")
         driver = self.get_object()
         serializer = SponsorDriverProfileSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -203,8 +201,6 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
                 ).data
             )
 
-        if getattr(request, 'impersonation_active', False):
-            raise PermissionDenied('Stop viewing as this user before writing notes.')
         serializer = DriverNoteSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
         serializer.save(
@@ -217,8 +213,6 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=['delete'], url_path=r'notes/(?P<note_id>\d+)')
     def delete_note(self, request, pk=None, note_id=None):
         """Delete a note. Only its author can, so colleagues' context is never lost."""
-        if getattr(request, 'impersonation_active', False):
-            raise PermissionDenied('Stop viewing as this user before deleting notes.')
         note = self._notes(self.get_object()).filter(pk=note_id).first()
         if note is None:
             return Response({'detail': 'That note was not found.'}, status=status.HTTP_404_NOT_FOUND)
@@ -241,8 +235,6 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
             ).first()
             return Response(SponsorDriverAlertSerializer(alert or SponsorDriverAlert()).data)
 
-        if getattr(request, 'impersonation_active', False):
-            raise PermissionDenied('Stop viewing as this user before changing their alerts.')
         alert, _ = SponsorDriverAlert.objects.get_or_create(
             sponsor_account=sponsor_account, driver=driver
         )
@@ -371,8 +363,6 @@ class PointUndoView(APIView):
     permission_classes = [IsAuthenticated, SponsorAccount, MFAEnrolled]
 
     def post(self, request, pk):
-        if getattr(request, 'impersonation_active', False):
-            raise PermissionDenied('Stop viewing as this user before undoing point changes.')
         try:
             balance = undo_point_adjustment(transaction_id=pk, changed_by_user=request.user)
         except PointAdjustmentError as error:
@@ -485,11 +475,6 @@ class SponsorBehaviorMixin:
         if self.request.method not in SAFE_METHODS:
             return [IsAuthenticated(), SponsorAccount(), MFAEnrolled()]
         return super().get_permissions()
-
-    def initial(self, request, *args, **kwargs):
-        super().initial(request, *args, **kwargs)
-        if request.method not in SAFE_METHODS and getattr(request, 'impersonation_active', False):
-            raise PermissionDenied('Stop viewing as this user before changing point behaviors.')
 
     def get_sponsor(self):
         user = self.request.user
