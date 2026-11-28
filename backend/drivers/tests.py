@@ -504,6 +504,73 @@ class PointAdjustmentAPITests(APITestCase):
         self.assertEqual(response.data['point_balance'], 65)
 
 
+class SponsorPointLimitTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        PointAdjustmentAPITests.setUpTestData.__func__(cls)
+        cls.company.min_points_per_transaction = 10
+        cls.company.max_points_per_transaction = 200
+        cls.company.save()
+
+    def post(self, point_change):
+        self.client.force_authenticate(self.sponsor_user)
+        return self.client.post(
+            reverse('driver-points', kwargs={'pk': self.driver.pk}),
+            {'point_change': point_change, 'reason': 'Within limits check'},
+            format='json',
+        )
+
+    def test_awards_and_deductions_must_stay_within_the_sponsor_limits(self):
+        self.assertEqual(self.post(200).status_code, status.HTTP_201_CREATED)
+        self.assertEqual(self.post(-10).status_code, status.HTTP_201_CREATED)
+        for value in (9, 201, -5, -201):
+            with self.subTest(value=value):
+                response = self.post(value)
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn('point_change', response.data)
+        self.assertEqual(self.driver.point_balance_for(self.company.pk), 190)
+
+    def test_service_reports_which_limit_was_broken(self):
+        for value, code in ((5, 'amount_below_minimum'), (500, 'amount_above_maximum')):
+            with self.subTest(value=value), self.assertRaises(PointAdjustmentError) as caught:
+                adjust_driver_points(
+                    driver=self.driver,
+                    changed_by_user=self.sponsor_user,
+                    point_change=value,
+                    reason='Limit check',
+                )
+            self.assertEqual(caught.exception.code, code)
+
+    def test_other_sponsors_limits_do_not_apply(self):
+        sponsor = get_user_model().objects.create_user(username='other.limits')
+        SponsorAccount.objects.create(user=sponsor, company=self.other_company)
+        result = adjust_driver_points(
+            driver=self.other_driver,
+            changed_by_user=sponsor,
+            point_change=5000,
+            reason='No limits here',
+        )
+        self.assertEqual(result.balance, 5000)
+
+    def test_driver_detail_exposes_the_limits(self):
+        self.client.force_authenticate(self.sponsor_user)
+        response = self.client.get(reverse('driver-detail', kwargs={'pk': self.driver.pk}))
+        self.assertEqual(response.data['point_limits'], {'min': 10, 'max': 200})
+
+    def test_behaviors_must_fit_the_limits(self):
+        self.client.force_authenticate(self.sponsor_user)
+        url = reverse('point-behaviors')
+        too_big = self.client.post(
+            url, {'kind': 'good', 'description': 'Huge bonus', 'point_value': 500}, format='json'
+        )
+        fits = self.client.post(
+            url, {'kind': 'good', 'description': 'Safe week', 'point_value': 50}, format='json'
+        )
+        self.assertEqual(too_big.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('point_value', too_big.data)
+        self.assertEqual(fits.status_code, status.HTTP_201_CREATED)
+
+
 class PointTimelineAPITests(APITestCase):
     @classmethod
     def setUpTestData(cls):

@@ -42,6 +42,15 @@ class SponsorCompany(models.Model):
         validators=[MinValueValidator(1), MaxValueValidator(100000)],
     )
     driver_mfa_required = models.BooleanField(default=False)
+    # Bounds on the size of one sponsor point award or deduction. Null means no
+    # bound beyond the system-wide cap (drivers.services.MAX_POINT_ADJUSTMENT).
+    # Reward purchases are not adjustments and ignore these.
+    min_points_per_transaction = models.PositiveIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(1_000_000)]
+    )
+    max_points_per_transaction = models.PositiveIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(1_000_000)]
+    )
     # Public organization details a sponsor maintains so drivers can learn
     # about the program they belong to. All optional; blank means not provided.
     description = models.TextField(blank=True, max_length=1000)
@@ -61,6 +70,12 @@ class SponsorCompany(models.Model):
             models.CheckConstraint(
                 condition=models.Q(points_per_dollar__gte=1, points_per_dollar__lte=100000),
                 name='sponsor_catalog_rate_range',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(min_points_per_transaction__isnull=True)
+                | models.Q(max_points_per_transaction__isnull=True)
+                | models.Q(min_points_per_transaction__lte=models.F('max_points_per_transaction')),
+                name='sponsor_point_limits_ordered',
             ),
         ]
 

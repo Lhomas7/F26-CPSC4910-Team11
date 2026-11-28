@@ -111,6 +111,49 @@ class SponsorPricingSerializer(serializers.ModelSerializer):
         fields = ('points_per_dollar',)
 
 
+_LIMIT_MESSAGE = 'Enter a whole number from 1 to 1,000,000 points, or leave it blank for no limit.'
+
+
+def _limit_field():
+    return serializers.IntegerField(
+        min_value=1,
+        max_value=1_000_000,
+        allow_null=True,
+        required=False,
+        error_messages={
+            'min_value': _LIMIT_MESSAGE,
+            'max_value': _LIMIT_MESSAGE,
+            'invalid': _LIMIT_MESSAGE,
+        },
+    )
+
+
+class SponsorPointLimitsSerializer(serializers.ModelSerializer):
+    """The smallest and largest point change a sponsor may make in one transaction.
+
+    Blank (null) means no organization limit; the system-wide cap still applies.
+    """
+
+    min_points_per_transaction = _limit_field()
+    max_points_per_transaction = _limit_field()
+
+    class Meta:
+        model = SponsorCompany
+        fields = ('min_points_per_transaction', 'max_points_per_transaction')
+
+    def validate(self, attrs):
+        def current(field):
+            return attrs.get(field, getattr(self.instance, field, None))
+
+        minimum = current('min_points_per_transaction')
+        maximum = current('max_points_per_transaction')
+        if minimum is not None and maximum is not None and minimum > maximum:
+            raise serializers.ValidationError(
+                {'max_points_per_transaction': 'The maximum must be at least the minimum.'}
+            )
+        return attrs
+
+
 class SponsorTeamMemberSerializer(serializers.ModelSerializer):
     """A sponsor user at the signed-in sponsor's company, for team management."""
 

@@ -334,6 +334,7 @@ function DriverWorkspace({
           driverId={driver.id}
           driverName={driver.name}
           balance={pointBalance}
+          limits={driver.point_limits}
           onAdjusted={onAdjust}
         />
       )}

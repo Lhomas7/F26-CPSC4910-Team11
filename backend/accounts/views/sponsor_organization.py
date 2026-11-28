@@ -14,6 +14,7 @@ from ..models import SponsorCompany
 from ..permissions import DriverOrSponsor, MFAEnrolled, SponsorAccount
 from ..serializers import (
     SponsorOrganizationSerializer,
+    SponsorPointLimitsSerializer,
     SponsorPricingSerializer,
     SponsorTeamMemberSerializer,
     SponsorTeamMemberStatusSerializer,
@@ -97,6 +98,31 @@ class SponsorPricingView(APIView):
             request.user.pk,
             company.pk,
             company.points_per_dollar,
+        )
+        return Response(serializer.data)
+
+
+@method_decorator(never_cache, name='dispatch')
+class SponsorPointLimitsView(APIView):
+    """The sponsor's own bounds on a single point award or deduction."""
+
+    permission_classes = [IsAuthenticated, SponsorAccount, MFAEnrolled]
+
+    def get(self, request):
+        return Response(SponsorPointLimitsSerializer(request.user.sponsor_account.company).data)
+
+    def patch(self, request):
+        refuse_while_viewing_as(request, 'changing point limits')
+        company = request.user.sponsor_account.company
+        serializer = SponsorPointLimitsSerializer(company, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        logger.info(
+            'Sponsor user %s set company %s point limits to %s-%s.',
+            request.user.pk,
+            company.pk,
+            company.min_points_per_transaction,
+            company.max_points_per_transaction,
         )
         return Response(serializer.data)
 

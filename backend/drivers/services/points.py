@@ -52,6 +52,26 @@ def _validated_point_change(value):
     return value
 
 
+def _check_sponsor_limits(value, sponsor_id):
+    """Hold one adjustment inside the organization's own per-transaction bounds."""
+    minimum, maximum = SponsorCompany.objects.values_list(
+        'min_points_per_transaction', 'max_points_per_transaction'
+    ).get(pk=sponsor_id)
+    amount = abs(value)
+    if minimum is not None and amount < minimum:
+        raise PointAdjustmentError(
+            'point_change',
+            f'This organization requires each point change to be at least {minimum:,} points.',
+            code='amount_below_minimum',
+        )
+    if maximum is not None and amount > maximum:
+        raise PointAdjustmentError(
+            'point_change',
+            f'This organization limits each point change to {maximum:,} points.',
+            code='amount_above_maximum',
+        )
+
+
 def _normalized_reason(value):
     return normalize_reason(
         value,
@@ -107,6 +127,7 @@ def adjust_driver_points(
     point_change = _validated_point_change(point_change)
     reason = _normalized_reason(reason)
     sponsor_id = _acting_company_id(changed_by_user, on_behalf_of_company_id)
+    _check_sponsor_limits(point_change, sponsor_id)
 
     driver_id = driver.pk if isinstance(driver, Driver) else driver
     try:

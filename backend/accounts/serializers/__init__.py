@@ -46,6 +46,7 @@ from .registration import (
 )
 from .sponsor_organization import (
     SponsorOrganizationSerializer,
+    SponsorPointLimitsSerializer,
     SponsorPricingSerializer,
     SponsorTeamMemberSerializer,
     SponsorTeamMemberStatusSerializer,
@@ -86,6 +87,7 @@ __all__ = [
     'SponsorMFASerializer',
     'SponsorNotificationPreferencesSerializer',
     'SponsorOrganizationSerializer',
+    'SponsorPointLimitsSerializer',
     'SponsorPricingSerializer',
     'SponsorRegistrationSerializer',
     'SponsorTeamMemberSerializer',

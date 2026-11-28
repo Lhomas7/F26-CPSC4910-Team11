@@ -11,7 +11,16 @@ function firstError(error, field) {
   return Array.isArray(value) ? value[0] : value;
 }
 
-export default function PointAdjustmentPanel({ driverId, driverName, balance, onAdjusted }) {
+export default function PointAdjustmentPanel({
+  driverId,
+  driverName,
+  balance,
+  limits,
+  onAdjusted,
+}) {
+  // The organization's per-transaction bounds; blank ones fall back to 1 and the system cap.
+  const minAmount = limits?.min ?? 1;
+  const maxAmount = limits?.max ?? MAX_ADJUSTMENT;
   const [mode, setMode] = useState('award');
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
@@ -34,8 +43,10 @@ export default function PointAdjustmentPanel({ driverId, driverName, balance, on
     const numericAmount = Number(amount);
     if (!/^\d+$/.test(amount) || !Number.isSafeInteger(numericAmount) || numericAmount < 1) {
       nextErrors.amount = 'Enter a whole number greater than zero.';
-    } else if (numericAmount > MAX_ADJUSTMENT) {
-      nextErrors.amount = `Enter ${MAX_ADJUSTMENT.toLocaleString()} points or fewer.`;
+    } else if (numericAmount < minAmount) {
+      nextErrors.amount = `Your organization requires at least ${minAmount.toLocaleString()} points per change.`;
+    } else if (numericAmount > maxAmount) {
+      nextErrors.amount = `Enter ${maxAmount.toLocaleString()} points or fewer.`;
     } else if (mode === 'deduct' && numericAmount > balance) {
       nextErrors.amount = `This driver only has ${balance.toLocaleString()} points available.`;
     }
@@ -151,7 +162,7 @@ export default function PointAdjustmentPanel({ driverId, driverName, balance, on
               />
               <small id="point-amount-help" className={errors.amount ? 'point-field-error' : ''}>
                 {errors.amount ||
-                  `Enter a whole number from 1 to ${MAX_ADJUSTMENT.toLocaleString()}.${mode === 'deduct' ? ` ${balance.toLocaleString()} points are available.` : ''}`}
+                  `Enter a whole number from ${minAmount.toLocaleString()} to ${maxAmount.toLocaleString()}.${mode === 'deduct' ? ` ${balance.toLocaleString()} points are available.` : ''}`}
               </small>
             </div>
             <div className="point-adjustment-field">

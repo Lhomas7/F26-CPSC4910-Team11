@@ -6,6 +6,7 @@ import { useAuth } from 'auth/AuthContext';
 import StatePanel from 'components/feedback/StatePanel';
 import useApiRequest from 'hooks/useApiRequest';
 import OrganizationForm from '../components/OrganizationForm';
+import PointLimitsPanel from '../components/PointLimitsPanel';
 import PricingPanel from '../components/PricingPanel';
 import TeamPanel from '../components/TeamPanel';
 import '../Organization.css';
@@ -94,6 +95,7 @@ export default function OrganizationPage() {
           <>
             <OrganizationForm organization={organization} onSaved={setData} />
             <PricingPanel />
+            <PointLimitsPanel />
             <TeamPanel />
           </>
         )}

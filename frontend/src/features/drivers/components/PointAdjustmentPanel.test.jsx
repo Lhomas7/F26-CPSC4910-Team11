@@ -122,3 +122,28 @@ test('shows field feedback returned by the server', async () => {
     await screen.findByText('This deduction exceeds the current balance.'),
   ).toBeInTheDocument();
 });
+
+test("holds an award inside the organization's per-transaction limits", () => {
+  render(
+    <PointAdjustmentPanel
+      driverId={7}
+      driverName="Jamie Rivera"
+      balance={25}
+      limits={{ min: 10, max: 200 }}
+      onAdjusted={jest.fn()}
+    />,
+  );
+  expect(screen.getByText('Enter a whole number from 10 to 200.')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Adjustment' } });
+
+  fireEvent.change(screen.getByLabelText('Points'), { target: { value: '5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Award points' }));
+  expect(
+    screen.getByText('Your organization requires at least 10 points per change.'),
+  ).toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText('Points'), { target: { value: '201' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Award points' }));
+  expect(screen.getByText('Enter 200 points or fewer.')).toBeInTheDocument();
+  expect(api.adjustDriverPoints).not.toHaveBeenCalled();
+});
