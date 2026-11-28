@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 
 import * as api from 'api';
 import HelpButton from './HelpButton';
@@ -33,7 +34,11 @@ const contacts = {
 };
 
 async function openHelp() {
-  render(<HelpButton />);
+  render(
+    <MemoryRouter>
+      <HelpButton />
+    </MemoryRouter>,
+  );
   await userEvent.click(screen.getByRole('button', { name: 'Get help' }));
   return screen.findByRole('dialog', { name: 'Get help' });
 }
@@ -83,4 +88,10 @@ test('Close dismisses the dialog', async () => {
   await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
 
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('the help dialog links to the FAQ', async () => {
+  api.getHelpContacts.mockResolvedValue(contacts);
+  const dialog = await openHelp();
+  expect(within(dialog).getByRole('link', { name: 'FAQ' })).toHaveAttribute('href', '/faq');
 });

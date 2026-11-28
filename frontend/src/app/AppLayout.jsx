@@ -10,6 +10,7 @@ import {
   CatalogIcon,
   DriversIcon,
   ChevronDownIcon,
+  HelpIcon,
   HomeIcon,
   InfoIcon,
   MoonIcon,
@@ -46,6 +47,7 @@ const NAV_ICONS = {
   users: UsersIcon,
   reports: ReportsIcon,
   about: InfoIcon,
+  help: HelpIcon,
   organization: InfoIcon,
   upload: PlusIcon,
 };

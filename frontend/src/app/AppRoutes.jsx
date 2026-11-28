@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from 'auth/AuthContext';
 import StatePanel from 'components/feedback/StatePanel';
 import { AboutPage } from 'features/about';
+import { FaqPage } from 'features/help';
 import { AccountPage } from 'features/accounts';
 import {
   AddUserPage,
@@ -211,6 +212,7 @@ export function AppRoutes() {
           }
         />
         <Route path="/about" element={<AboutPage />} />
+        <Route path="/faq" element={<FaqPage />} />
         <Route
           path="/drivers/:driverId/purchases"
           element={

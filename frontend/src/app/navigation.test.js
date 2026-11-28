@@ -3,7 +3,7 @@ import { navItemsFor } from './navigation';
 const labels = (user) => navItemsFor(user).map((item) => item.label);
 
 test('each account type gets its own sidebar', () => {
-  expect(labels(null)).toEqual(['Home', 'About']);
+  expect(labels(null)).toEqual(['Home', 'FAQ', 'About']);
   expect(labels({ account_type: 'driver' })).toEqual([
     'Home',
     'Points',
@@ -11,6 +11,7 @@ test('each account type gets its own sidebar', () => {
     'Purchases',
     'My sponsors',
     'Sponsor info',
+    'FAQ',
     'About',
   ]);
   expect(labels({ account_type: 'sponsor' })).toEqual([
@@ -20,6 +21,7 @@ test('each account type gets its own sidebar', () => {
     'Catalog',
     'Organization',
     'Bulk upload',
+    'FAQ',
     'About',
   ]);
   expect(labels({ account_type: 'admin' })).toEqual([
@@ -27,6 +29,7 @@ test('each account type gets its own sidebar', () => {
     'Users',
     'Bulk upload',
     'Reports',
+    'FAQ',
     'About',
   ]);
 });
@@ -46,6 +49,7 @@ test('viewing as someone shows their sidebar', () => {
     'Purchases',
     'My sponsors',
     'Sponsor info',
+    'FAQ',
     'About',
   ]);
 });

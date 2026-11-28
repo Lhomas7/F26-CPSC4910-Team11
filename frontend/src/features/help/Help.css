@@ -107,3 +107,7 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+.help-faq {
+  margin: 0 0 0.75rem;
+}
