@@ -43,6 +43,10 @@ The check is deliberately minimal. It does not collect IP addresses, user-agent 
 
 React reads `idle_timeout_seconds` from the `session` block and runs a matching timer that restarts on each API request. When the timer runs out, or any request returns `session_expired`, React clears the signed-in view, moves to the sign-in page, and shows "You were signed out due to inactivity."
 
+## Previous visit
+
+Signing in stores the account's previous `last_login` in the session before Django replaces it, and the `session` block reports it as `previous_sign_in` (null on a first sign-in). The driver home page uses it to summarize and mark point changes and purchases since the last visit. It stays the same for the whole session, and it is null while an administrator is viewing as someone, because the stored time belongs to the administrator.
+
 ## Signing out
 
 The top-bar **Sign out** button asks for confirmation first. Signing out deletes the session on the server and expires the session cookie. Automatic sign-outs from a timeout skip the confirmation.

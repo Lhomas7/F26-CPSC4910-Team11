@@ -167,6 +167,12 @@
   color: var(--ink);
 }
 
+/* Marks something that happened since the user's last visit. */
+.badge-new {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .badge-dot::before {
   background: currentColor;
   border-radius: 50%;
