@@ -9,7 +9,11 @@ from accounts.permissions import MFAEnrolled, SponsorAccount
 from catalog.fake_store import get_product, search_products
 from catalog.providers import ProductProviderError
 from catalog.serializers import CatalogProductSerializer
-from catalog.services import create_catalog_product, update_product_availability
+from catalog.services import (
+    create_catalog_product,
+    delete_catalog_product,
+    update_product_availability,
+)
 from catalog.services.access import sponsor_catalog_scope
 from catalog.services.provider_import import import_provider_product, refresh_provider_product
 
@@ -93,3 +97,15 @@ class SponsorProductAvailabilityView(APIView):
             data=request.data,
         )
         return Response(CatalogProductSerializer(product).data)
+
+
+@method_decorator(never_cache, name='dispatch')
+class SponsorProductDetailView(APIView):
+    """Delete one of the sponsor organization's own products."""
+
+    permission_classes = [IsAuthenticated, SponsorAccount, MFAEnrolled]
+    http_method_names = ['delete', 'options']
+
+    def delete(self, request, product_id):
+        delete_catalog_product(user=request.user, product_id=product_id)
+        return Response(status=status.HTTP_204_NO_CONTENT)

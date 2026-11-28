@@ -49,3 +49,22 @@ def update_product_availability(*, user, product_id, data):
         # Do not save stale copies of unrelated fields during a narrow update.
         product.save(update_fields=['is_available', 'updated_at'])
     return product
+
+
+@transaction.atomic
+def delete_catalog_product(*, user, product_id):
+    """Remove one of the sponsor's own products so it can no longer be bought.
+
+    Drivers' carts lose it (cart rows cascade). Completed purchases keep their
+    name and price snapshot, because redemption items only lose the link.
+    Returns the deleted product's name.
+    """
+    scope = sponsor_catalog_scope(user)
+    # Scope before lookup so another organization's ID looks like a missing one.
+    product = get_object_or_404(
+        scope.restrict(CatalogProduct.objects.select_for_update()),
+        pk=product_id,
+    )
+    name = product.name
+    product.delete()
+    return name

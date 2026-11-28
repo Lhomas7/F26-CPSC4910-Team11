@@ -165,3 +165,11 @@ export function refreshProviderProduct(productId) {
     return product;
   });
 }
+
+/** Remove one of the sponsor's own products; drivers can no longer buy it. */
+export function deleteProduct(productId) {
+  if (!Number.isSafeInteger(productId) || productId < 1) {
+    throw new RangeError('Product ID must be a positive whole number.');
+  }
+  return request(`/sponsor/catalog/products/${productId}/`, { method: 'DELETE' }).then(readJson);
+}

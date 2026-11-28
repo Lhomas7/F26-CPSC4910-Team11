@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 
-import { getCatalog, setProductAvailability } from 'api/catalog';
+import { deleteProduct, getCatalog, setProductAvailability } from 'api/catalog';
 import { useAuth } from 'auth/AuthContext';
 import CatalogPage from './CatalogPage';
 
@@ -67,6 +67,42 @@ beforeEach(() => {
   useAuth.mockReturnValue({ user });
   getCatalog.mockReset();
   setProductAvailability.mockReset();
+  deleteProduct.mockReset();
+});
+
+test('deletes a product after confirming and reloads the catalog', async () => {
+  getCatalog
+    .mockResolvedValueOnce(response())
+    .mockResolvedValueOnce(response({ results: [], count: 0 }));
+  deleteProduct.mockResolvedValue(null);
+  renderPage();
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete Travel Mug' }));
+  expect(screen.getByRole('dialog', { name: 'Delete Travel Mug?' })).toBeInTheDocument();
+  expect(deleteProduct).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Delete product' }));
+
+  expect(await screen.findByText('“Travel Mug” was deleted.')).toBeInTheDocument();
+  expect(deleteProduct).toHaveBeenCalledWith(1);
+  expect(await screen.findByText('No products yet')).toBeInTheDocument();
+  expect(getCatalog).toHaveBeenCalledTimes(2);
+});
+
+test('cancelling a delete keeps the product and a failure is shown', async () => {
+  getCatalog.mockResolvedValue(response());
+  deleteProduct.mockRejectedValue(new Error('Server unavailable'));
+  renderPage();
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete Travel Mug' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(deleteProduct).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Travel Mug' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete product' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Server unavailable');
+  expect(screen.getByRole('heading', { name: 'Travel Mug' })).toBeInTheDocument();
 });
 
 test('renders real products, organization context, pricing notice, and no future controls', async () => {

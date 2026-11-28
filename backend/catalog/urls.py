@@ -11,6 +11,7 @@ from .views import (
 )
 from .views.cart import CartReviewView, CheckoutCancellationView, RedemptionLookupView
 from .views.products import (
+    SponsorProductDetailView,
     SponsorProviderImportView,
     SponsorProviderProductView,
     SponsorProviderRefreshView,
@@ -54,6 +55,11 @@ urlpatterns = [
         'sponsor/catalog/products/',
         SponsorProductCreateView.as_view(),
         name='sponsor-product-create',
+    ),
+    path(
+        'sponsor/catalog/products/<int:product_id>/',
+        SponsorProductDetailView.as_view(),
+        name='sponsor-product-detail',
     ),
     path(
         'sponsor/catalog/products/<int:product_id>/availability/',

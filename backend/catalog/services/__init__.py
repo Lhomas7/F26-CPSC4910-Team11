@@ -9,13 +9,18 @@ from .cart import (
     get_cart,
     remove_from_cart,
 )
-from .products import create_catalog_product, update_product_availability
+from .products import (
+    create_catalog_product,
+    delete_catalog_product,
+    update_product_availability,
+)
 
 __all__ = [
     'CatalogScope',
     'driver_catalog_scope',
     'sponsor_catalog_scope',
     'create_catalog_product',
+    'delete_catalog_product',
     'update_product_availability',
     'browse_catalog',
     'get_cart',

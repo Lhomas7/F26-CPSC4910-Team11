@@ -6,6 +6,7 @@ import StatePanel from 'components/feedback/StatePanel';
 import { PlusIcon } from 'components/primitives/Icons';
 import CatalogPagination from '../components/CatalogPagination';
 import AvailabilityControl from '../components/AvailabilityControl';
+import DeleteProductControl from '../components/DeleteProductControl';
 import ProductCard from '../components/ProductCard';
 import SponsorProductFooter from '../components/SponsorProductFooter';
 import ProductGrid from '../components/ProductGrid';
@@ -46,6 +47,7 @@ export default function SponsorCatalogPage({ identity }) {
   const { page, changePage, recoverPage } = useCatalogPagination();
   const { data, status, error: loadError, reload } = useCatalogPage(page, recoverPage);
   const [accessError, setAccessError] = useState(null);
+  const [deletedNotice, setDeletedNotice] = useState('');
   const [availability, setAvailability] = useState({ confirmed: {}, announcement: '' });
   const active = useRef(false);
   useEffect(() => {
@@ -66,6 +68,14 @@ export default function SponsorCatalogPage({ identity }) {
       };
     });
   }, []);
+  const onDeleted = useCallback(
+    (deleted) => {
+      if (!active.current) return;
+      setDeletedNotice(`“${deleted.name}” was deleted.`);
+      reload();
+    },
+    [reload],
+  );
   const onAccessError = useCallback((failure) => {
     if (active.current) setAccessError(failure);
   }, []);
@@ -120,6 +130,14 @@ export default function SponsorCatalogPage({ identity }) {
                 Dismiss
               </button>
             </div>
+          </div>
+        )}
+        {deletedNotice && !denied && (
+          <div className="banner banner-success catalog-created-notice" role="status">
+            <strong>{deletedNotice}</strong>
+            <button className="button" type="button" onClick={() => setDeletedNotice('')}>
+              Dismiss
+            </button>
           </div>
         )}
         <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
@@ -215,6 +233,11 @@ export default function SponsorCatalogPage({ identity }) {
                               onSaved={onSaved}
                               onAccessError={onAccessError}
                               onRefresh={reload}
+                            />
+                            <DeleteProductControl
+                              product={product}
+                              disabled={busy}
+                              onDeleted={onDeleted}
                             />
                           </SponsorProductFooter>
                         }
