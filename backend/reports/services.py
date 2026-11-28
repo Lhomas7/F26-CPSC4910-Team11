@@ -70,12 +70,15 @@ def parse_sales_report_scope(params):
 
     if sponsor_id and not SponsorCompany.objects.filter(pk=sponsor_id).exists():
         raise ValidationError({'sponsor_id': 'Choose an existing sponsor organization.'})
-    if driver_id and not sponsor_id:
-        raise ValidationError({'driver_id': 'Choose a sponsor before choosing one Driver.'})
     if driver_id and group_by != GROUP_DRIVER:
         raise ValidationError({'driver_id': 'Driver scope is only available for sales by Driver.'})
+    # A Driver can be chosen on its own, covering their sales with every sponsor,
+    # or together with a sponsor they belong to or bought from.
+    if driver_id and not sponsor_id and not Driver.objects.filter(pk=driver_id).exists():
+        raise ValidationError({'driver_id': 'Choose an existing Driver.'})
     if (
         driver_id
+        and sponsor_id
         and not Driver.objects.filter(pk=driver_id)
         .filter(
             _in_sponsor(sponsor_id),
@@ -175,17 +178,11 @@ def _in_sponsor(sponsor_id):
 
 
 def report_options(sponsor_id=None):
+    """Sponsor choices, plus every Driver, or only one sponsor's Drivers."""
     sponsors = SponsorCompany.objects.order_by('name', 'id').values('id', 'name')
-    drivers = Driver.objects.none()
+    drivers = Driver.objects.all()
     if sponsor_id is not None:
         if not SponsorCompany.objects.filter(pk=sponsor_id).exists():
             raise ValidationError({'sponsor_id': 'Choose an existing sponsor organization.'})
-        drivers = (
-            Driver.objects.filter(
-                _in_sponsor(sponsor_id),
-            )
-            .distinct()
-            .select_related('user')
-            .order_by('name', 'id')
-        )
-    return sponsors, drivers
+        drivers = drivers.filter(_in_sponsor(sponsor_id)).distinct()
+    return sponsors, drivers.select_related('user').order_by('name', 'id')

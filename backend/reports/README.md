@@ -20,11 +20,13 @@ provide development records. No external store order or fulfillment is implied.
 
 ## API
 
-- `GET /api/reports/sales/options/` lists Sponsor choices. Add `sponsor_id` to
-  list Drivers from one Sponsor.
+- `GET /api/reports/sales/options/` lists Sponsor choices and every Driver. Add
+  `sponsor_id` to list only the Drivers who belong to or bought from one Sponsor.
 - `GET /api/reports/sales/` requires `group_by=sponsor` or `group_by=driver`.
   Optional `sponsor_id` narrows either report. Optional `driver_id` is accepted
-  only for a Driver report with a matching Sponsor.
+  only for a Driver report. On its own it covers that Driver's sales with every
+  Sponsor (one row per Sponsor); with `sponsor_id` the Driver must belong to or
+  have bought from that Sponsor.
 - `view=summary` (the default) returns one row per Sponsor or Driver;
   `view=detail` returns one row per sale with its date, reference, Sponsor,
   Driver, gross amount, and project share.

@@ -289,3 +289,46 @@ test('a backwards date range cannot be run', async () => {
   expect(screen.getByRole('button', { name: 'Run report' })).toBeDisabled();
   expect(api.getSalesReport).not.toHaveBeenCalled();
 });
+
+test('sales by driver can be run for one driver across every sponsor', async () => {
+  api.getSalesReportOptions.mockResolvedValue({
+    ...options,
+    drivers: [{ id: 8, name: 'Alice Driver', username: 'alice.driver' }],
+  });
+  api.getSalesReport.mockResolvedValue({
+    ...sponsorReport,
+    count: 2,
+    results: [
+      {
+        driver: { id: 8, name: 'Alice Driver', username: 'alice.driver' },
+        sponsor: { id: 1, name: 'Alpha Logistics' },
+        sale_count: 2,
+        gross_sales_usd: '34.95',
+        project_share_usd: '0.3495',
+      },
+      {
+        driver: { id: 8, name: 'Alice Driver', username: 'alice.driver' },
+        sponsor: { id: 2, name: 'Beta Transit' },
+        sale_count: 1,
+        gross_sales_usd: '50.00',
+        project_share_usd: '0.5000',
+      },
+    ],
+  });
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Report type' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Sales by driver' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Driver' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Driver' }));
+  fireEvent.click(screen.getByRole('option', { name: /Alice Driver/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Run report' }));
+
+  const table = await screen.findByRole('table');
+  expect(within(table).getByText('Beta Transit')).toBeInTheDocument();
+  expect(
+    screen.getByText(/All organizations · Alice Driver @alice.driver/, { selector: 'p' }),
+  ).toBeInTheDocument();
+  expect(api.getSalesReport).toHaveBeenCalledWith(
+    expect.objectContaining({ groupBy: 'driver', sponsorId: 'all', driverId: '8' }),
+  );
+});

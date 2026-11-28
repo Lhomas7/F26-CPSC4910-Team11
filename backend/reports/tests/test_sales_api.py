@@ -314,9 +314,9 @@ class SalesReportApiTests(APITestCase):
 
     def test_driver_scope_requires_matching_sponsor_and_driver_group(self):
         self.authenticate_admin()
-        no_sponsor = self.client.get(
+        missing_driver = self.client.get(
             reverse('reports:sales'),
-            {'group_by': 'driver', 'driver_id': self.driver_a.pk},
+            {'group_by': 'driver', 'driver_id': 999999},
         )
         wrong_sponsor = self.client.get(
             reverse('reports:sales'),
@@ -334,8 +334,54 @@ class SalesReportApiTests(APITestCase):
                 'driver_id': self.driver_a.pk,
             },
         )
-        for response in (no_sponsor, wrong_sponsor, sponsor_group):
+        for response in (missing_driver, wrong_sponsor, sponsor_group):
             self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_one_driver_can_be_reported_without_choosing_a_sponsor(self):
+        DriverSponsorMembership.objects.filter(driver=self.driver_a).update(status='dropped')
+        add_membership(self.driver_a, self.beta)
+        CompletedSale.objects.create(
+            sponsor=self.beta,
+            driver=self.driver_a,
+            reference='ALICE-BETA',
+            gross_amount_usd=Decimal('50.00'),
+            completed_at=timezone.now(),
+        )
+        self.authenticate_admin()
+        scope = {'group_by': 'driver', 'driver_id': self.driver_a.pk}
+
+        summary = self.client.get(reverse('reports:sales'), scope)
+        detail = self.client.get(reverse('reports:sales'), {**scope, 'view': 'detail'})
+
+        self.assertEqual(summary.status_code, 200, summary.data)
+        # One row for each sponsor the Driver bought from, and nobody else's sales.
+        self.assertEqual(
+            [(row['sponsor']['name'], row['sale_count']) for row in summary.data['results']],
+            [('Alpha Logistics', 2), ('Beta Transit', 1)],
+        )
+        self.assertEqual(summary.data['summary']['gross_sales_usd'], '84.95')
+        self.assertEqual(
+            sorted(row['reference'] for row in detail.data['results']),
+            ['A-1', 'A-2', 'ALICE-BETA'],
+        )
+        self.assertTrue(
+            all(row['driver']['id'] == self.driver_a.pk for row in detail.data['results'])
+        )
+
+        export = self.client.get(
+            reverse('reports:sales-export'), {**scope, 'view': 'detail', 'file_format': 'csv'}
+        )
+        rows = list(csv.reader(StringIO(export.content.decode('utf-8-sig'))))
+        self.assertEqual(len(rows), 5)
+        self.assertEqual(rows[1][-4:-2], ['All sponsors', f'ID {self.driver_a.pk}'])
+
+    def test_options_list_every_driver_until_a_sponsor_is_chosen(self):
+        self.authenticate_admin()
+        response = self.client.get(reverse('reports:sales-options'))
+        self.assertEqual(
+            [item['username'] for item in response.data['drivers']],
+            ['alice.driver', 'bob.driver', 'cora.driver'],
+        )
 
     def test_options_return_all_sponsors_and_only_selected_sponsor_drivers(self):
         self.authenticate_admin()

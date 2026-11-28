@@ -219,7 +219,7 @@ function SalesReportsSession({ user }) {
     ? [
         resultGroup === 'driver' ? 'Sales by Driver' : 'Sales by sponsor',
         submitted.sponsorId === 'all' ? 'All organizations' : submitted.sponsorName,
-        ...(resultGroup === 'driver' && submitted.sponsorId !== 'all'
+        ...(resultGroup === 'driver'
           ? [
               submitted.driverId === 'all'
                 ? 'All Drivers'
@@ -299,7 +299,8 @@ function SalesReportsSession({ user }) {
               <h2 id="report-scope-heading">Report scope</h2>
               <p>
                 Choose how to group the report, whether to list each sale, and an optional date
-                range, then narrow it to an organization or Driver.
+                range, then narrow it to an organization or Driver. A Driver can be chosen on
+                their own to see their sales with every sponsor.
               </p>
             </div>
             <div className="reports-filter-grid">
@@ -355,7 +356,7 @@ function SalesReportsSession({ user }) {
                   searchable
                 />
               </label>
-              {groupBy === 'driver' && sponsorId !== 'all' && (
+              {groupBy === 'driver' && (
                 <label>
                   <span>Driver</span>
                   <SelectMenu
@@ -371,7 +372,7 @@ function SalesReportsSession({ user }) {
                   />
                 </label>
               )}
-              {groupBy === 'driver' && sponsorId !== 'all' && optionsStatus !== 'ready' && (
+              {groupBy === 'driver' && optionsStatus !== 'ready' && (
                 <p className="reports-scope-note">
                   {optionsStatus === 'loading'
                     ? 'Loading Drivers…'
@@ -384,7 +385,6 @@ function SalesReportsSession({ user }) {
                 </p>
               )}
               {groupBy === 'driver' &&
-                sponsorId !== 'all' &&
                 optionsStatus === 'ready' &&
                 !options.drivers.length && (
                   <p className="reports-scope-note">
@@ -441,7 +441,8 @@ function SalesReportsSession({ user }) {
             <p className="reports-scope">{scopeText}</p>
             {resultGroup === 'driver' && !detail && (
               <p className="reports-scope-note">
-                Grouped by Driver and the organization recorded on each sale.
+                One row for each Driver and sponsor organization they bought from. A Driver who
+                bought from several sponsors appears once for each.
               </p>
             )}
             {selectionsChanged && (
