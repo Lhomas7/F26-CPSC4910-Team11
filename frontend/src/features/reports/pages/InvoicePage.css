@@ -47,18 +47,26 @@
 }
 
 .invoice-total {
-  align-items: baseline;
-  display: flex;
-  justify-content: space-between;
-  margin-top: 0.5rem;
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0;
   padding: 1rem 1.25rem;
 }
 
-.invoice-total span {
+.invoice-total > div {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: space-between;
+}
+
+.invoice-total dt {
   font-weight: 700;
 }
 
-.invoice-total strong {
+.invoice-total dd {
   font-size: 1.4rem;
   font-variant-numeric: tabular-nums;
+  margin: 0;
 }

@@ -17,7 +17,9 @@
     th, td { text-align: left; vertical-align: top; padding: 0.45rem 0.5rem; border-bottom: 1px solid #d8e2dc; overflow-wrap: anywhere; }
     thead, tfoot { background: #e1efe8; }
     .number { text-align: right; font-variant-numeric: tabular-nums; }
-    .grand-total { font-size: 1.15rem; font-weight: 700; margin-top: 1.5rem; }
+    .grand-total { font-size: 1.15rem; font-weight: 700; margin: 0.75rem 0 0; }
+    .summary { margin-bottom: 1rem; max-width: 36rem; }
+    .summary caption { text-align: left; font-weight: 700; padding-bottom: 0.4rem; }
     @media print {
       body { margin: 0; padding: 0; font-size: 10pt; }
       .table-region { overflow: visible; }
@@ -34,6 +36,11 @@
       <dt>Completed sales</dt><dd>{{ sale_count }}</dd>
       <dt>Generated</dt><dd>{{ generated }}</dd>
     </dl>
+    <table class="summary">
+      <caption>Invoice summary</caption>
+      <thead><tr><th scope="col">Total sales</th><th scope="col">Fee rate</th><th scope="col">Total fee due</th></tr></thead>
+      <tbody><tr><td>${{ total }}</td><td>{{ fee_rate }}%</td><td><strong>${{ total_fee }}</strong></td></tr></tbody>
+    </table>
     {% for group in drivers %}
     <section>
       <h2>{{ group.name }} (@{{ group.username }})</h2>
@@ -60,6 +67,7 @@
     <p>No completed sales in this period.</p>
     {% endfor %}
     <p class="grand-total">Invoice total: ${{ total }}</p>
+    <p class="grand-total">Total fee due ({{ fee_rate }}%): ${{ total_fee }}</p>
   </main>
 </body>
 </html>

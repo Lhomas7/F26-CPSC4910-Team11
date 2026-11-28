@@ -13,6 +13,7 @@ const invoice = {
   sale_count: 3,
   total_usd: '82.45',
   fee_rate_percent: '1.00',
+  total_fee_usd: '0.8245',
   drivers: [
     {
       driver: { id: 8, name: 'Alice Driver', username: 'alice.driver' },
@@ -109,7 +110,11 @@ test('shows each driver’s items, prices, and subtotal', async () => {
   const bob = screen.getByRole('region', { name: /Bob Driver/ });
   expect(within(bob).getByText('Road Atlas')).toBeInTheDocument();
   expect(within(bob).getByText('$0.1750')).toBeInTheDocument();
-  expect(screen.getByText('$82.45')).toBeInTheDocument();
+  const summary = screen.getByRole('group', { name: 'Invoice summary' });
+  expect(within(summary).getByText('$82.45')).toBeInTheDocument();
+  expect(within(summary).getByText('1%')).toBeInTheDocument();
+  expect(within(summary).getByText('$0.8245')).toBeInTheDocument();
+  expect(screen.getByText('Total fee due (1%)')).toBeInTheDocument();
   expect(screen.getByText(/Nov 1, 2026 – Nov 30, 2026 · 3 sales/)).toBeInTheDocument();
 });
 
@@ -127,9 +132,16 @@ test('downloads the invoice that is shown', async () => {
 });
 
 test('an empty period says so', async () => {
-  api.getInvoice.mockResolvedValue({ ...invoice, drivers: [], sale_count: 0, total_usd: '0.00' });
+  api.getInvoice.mockResolvedValue({
+    ...invoice,
+    drivers: [],
+    sale_count: 0,
+    total_usd: '0.00',
+    total_fee_usd: '0.0000',
+  });
   renderPage();
   await build();
   expect(await screen.findByText('No completed sales in this period')).toBeInTheDocument();
-  expect(await screen.findByText('$0.00')).toBeInTheDocument();
+  expect((await screen.findAllByText('$0.00')).length).toBeGreaterThan(0);
+  expect(screen.getAllByText('$0.0000').length).toBeGreaterThan(0);
 });

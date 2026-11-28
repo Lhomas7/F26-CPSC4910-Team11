@@ -66,6 +66,11 @@ class Invoice:
         return sum((driver.subtotal_usd for driver in self.drivers), Decimal('0.00'))
 
     @property
+    def total_fee_usd(self):
+        """What the sponsor owes the project: every driver's fee added together."""
+        return sum((driver.fee_usd for driver in self.drivers), Decimal('0.0000'))
+
+    @property
     def fee_rate_percent(self):
         return (PROJECT_SHARE_RATE * 100).quantize(Decimal('0.01'))
 

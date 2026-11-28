@@ -40,7 +40,10 @@ provide development records. No external store order or fulfillment is implied.
   price, quantity, and line total, plus a subtotal and fee per Driver and an
   invoice total. A Driver's fee (`fee_usd`) is the sum of the one-percent
   `project_share_usd` stored on their sales, kept to four decimal places like
-  the sales report; `fee_rate_percent` gives the rate. Optional `start_date` and `end_date` set the billing period (same rules
+  the sales report; `fee_rate_percent` gives the rate. `total_fee_usd` is the
+  total fee due, the sum of every Driver's fee, which equals the sales report's
+  project share for the same Sponsor and period. Every export opens with a
+  summary of total sales, fee rate, and total fee due. Optional `start_date` and `end_date` set the billing period (same rules
   as above). Prices come from the `RedemptionItem` snapshot taken at checkout,
   and subtotals are the recorded sale amounts. A sale with no item snapshot
   (such as local demo data) is listed as one unitemized line.

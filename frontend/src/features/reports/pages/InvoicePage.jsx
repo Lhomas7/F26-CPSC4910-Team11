@@ -245,6 +245,26 @@ export default function InvoicePage() {
                 Selections changed. Build the invoice again to update it.
               </p>
             )}
+            <div className="reports-summary-grid" role="group" aria-label="Invoice summary">
+              <article className="stat reports-summary">
+                <span className="stat-label">Total sales</span>
+                <strong className="stat-value">{money(invoice.total_usd)}</strong>
+                <small className="stat-note">
+                  {invoice.sale_count.toLocaleString('en-US')}{' '}
+                  {invoice.sale_count === 1 ? 'completed sale' : 'completed sales'}
+                </small>
+              </article>
+              <article className="stat reports-summary">
+                <span className="stat-label">Fee rate</span>
+                <strong className="stat-value">{Number(invoice.fee_rate_percent)}%</strong>
+                <small className="stat-note">Of each sale&apos;s recorded amount</small>
+              </article>
+              <article className="stat stat-highlight reports-summary">
+                <span className="stat-label">Total fee due</span>
+                <strong className="stat-value">{money(invoice.total_fee_usd, 4)}</strong>
+                <small className="stat-note">Every driver&apos;s fee added together</small>
+              </article>
+            </div>
             {invoice.drivers.length === 0 ? (
               <StatePanel className="reports-state" title="No completed sales in this period">
                 <p>Try a wider date range.</p>
@@ -258,10 +278,16 @@ export default function InvoicePage() {
                 />
               ))
             )}
-            <div className="card invoice-total">
-              <span>Invoice total</span>
-              <strong>{money(invoice.total_usd)}</strong>
-            </div>
+            <dl className="card invoice-total">
+              <div>
+                <dt>Invoice total</dt>
+                <dd>{money(invoice.total_usd)}</dd>
+              </div>
+              <div>
+                <dt>Total fee due ({Number(invoice.fee_rate_percent)}%)</dt>
+                <dd>{money(invoice.total_fee_usd, 4)}</dd>
+              </div>
+            </dl>
           </section>
         )}
       </main>

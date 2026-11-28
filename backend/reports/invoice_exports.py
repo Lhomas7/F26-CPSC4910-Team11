@@ -47,6 +47,7 @@ def invoice_data(invoice):
         'sale_count': invoice.sale_count,
         'total_usd': _usd(invoice.total_usd),
         'fee_rate_percent': str(invoice.fee_rate_percent),
+        'total_fee_usd': _fee(invoice.total_fee_usd),
         'drivers': [
             {
                 'driver': {'id': group.driver_id, 'name': group.name, 'username': group.username},
@@ -91,6 +92,12 @@ def invoice_csv_response(invoice):
     writer.writerow(('Period', invoice.period))
     writer.writerow(('Generated (UTC)', invoice.generated_at.isoformat(timespec='seconds')))
     writer.writerow(())
+    # The summary block: what was sold and what fee is due on it.
+    writer.writerow(('Completed sales', invoice.sale_count))
+    writer.writerow(('Total sales (USD)', _usd(invoice.total_usd)))
+    writer.writerow(('Fee rate', f'{invoice.fee_rate_percent}%'))
+    writer.writerow(('Total fee due (USD)', _fee(invoice.total_fee_usd)))
+    writer.writerow(())
     writer.writerow(CSV_HEADINGS)
     for group in invoice.drivers:
         for line in group.lines:
@@ -132,6 +139,18 @@ def invoice_csv_response(invoice):
             )
         )
     writer.writerow(('Invoice total', '', '', '', '', '', '', _usd(invoice.total_usd)))
+    writer.writerow(
+        (
+            f'Total fee due ({invoice.fee_rate_percent}%)',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            _fee(invoice.total_fee_usd),
+        )
+    )
     return response
 
 
@@ -143,6 +162,7 @@ def _print_context(invoice):
         'sale_count': invoice.sale_count,
         'total': _usd(invoice.total_usd),
         'fee_rate': invoice.fee_rate_percent,
+        'total_fee': _fee(invoice.total_fee_usd),
         'drivers': [
             {
                 'name': group.name,
@@ -202,7 +222,30 @@ def invoice_pdf_response(invoice):
         ('Generated', context['generated']),
     ):
         content.append(Paragraph(f'<b>{escape(label)}:</b> {escape(value)}', body))
-    content.append(Spacer(1, 14))
+    content.append(Spacer(1, 10))
+    summary = LongTable(
+        [
+            [Paragraph(label, heading) for label in ('Total sales', 'Fee rate', 'Total fee due')],
+            [
+                Paragraph(f'${context["total"]}', body),
+                Paragraph(f'{context["fee_rate"]}%', body),
+                Paragraph(f'<b>${context["total_fee"]}</b>', body),
+            ],
+        ],
+        colWidths=[document.width / 3] * 3,
+        hAlign='LEFT',
+    )
+    summary.setStyle(
+        TableStyle(
+            [
+                ('BOX', (0, 0), (-1, -1), 0.75, colors.HexColor('#709080')),
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#e1efe8')),
+                ('TOPPADDING', (0, 0), (-1, -1), 6),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+            ]
+        )
+    )
+    content.extend([summary, Spacer(1, 14)])
     if not context['drivers']:
         content.append(Paragraph('No completed sales in this period.', body))
 
@@ -268,6 +311,11 @@ def invoice_pdf_response(invoice):
             ]
         )
     content.append(Paragraph(f'<b>Invoice total:</b> ${context["total"]}', section))
+    content.append(
+        Paragraph(
+            f'<b>Total fee due ({context["fee_rate"]}%):</b> ${context["total_fee"]}', section
+        )
+    )
 
     def footer(canvas, doc):
         canvas.saveState()

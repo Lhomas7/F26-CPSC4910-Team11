@@ -188,9 +188,9 @@ class InvoiceApiTests(InvoiceTestData):
         self.assertIn(f'invoice-sponsor-{self.alpha.pk}-', response['Content-Disposition'])
         rows = list(csv.reader(StringIO(response.content.decode('utf-8-sig'))))
         self.assertEqual(rows[0], ['Invoice', 'Alpha Logistics'])
-        self.assertEqual(rows[4][4], 'Item')
+        self.assertEqual(rows[9][4], 'Item')
         self.assertEqual(
-            rows[5][:8],
+            rows[10][:8],
             [
                 'Alice Driver',
                 'alice.invoice',
@@ -203,7 +203,7 @@ class InvoiceApiTests(InvoiceTestData):
             ],
         )
         self.assertIn(['Subtotal: Alice Driver', '', '', '', '', '', '', '64.95'], rows)
-        self.assertEqual(rows[-1], ['Invoice total', '', '', '', '', '', '', '82.45'])
+        self.assertEqual(rows[-2], ['Invoice total', '', '', '', '', '', '', '82.45'])
 
     def test_html_and_pdf_exports(self):
         SponsorCompany.objects.filter(pk=self.alpha.pk).update(name='<b>Alpha</b> & Co')
@@ -263,6 +263,52 @@ class InvoiceDriverFeeTests(InvoiceTestData):
         html = self.client.get(self.export_url, {**params, 'file_format': 'html'})
         self.assertContains(html, 'Fee (1.00%)')
         self.assertContains(html, '$0.6495')
+
+        pdf = self.client.get(self.export_url, {**params, 'file_format': 'pdf'})
+        self.assertEqual(pdf.status_code, 200)
+
+
+class InvoiceTotalFeeTests(InvoiceTestData):
+    """The invoice summary: total sales, the fee rate, and the total fee due."""
+
+    def test_total_fee_due_is_the_sum_of_driver_fees(self):
+        data = self.invoice()
+        driver_fees = sum((Decimal(group['fee_usd']) for group in data['drivers']), Decimal('0'))
+        self.assertEqual(Decimal(data['total_fee_usd']), driver_fees)
+        self.assertEqual(data['total_fee_usd'], '0.8245')
+        self.assertEqual(data['total_usd'], '82.45')
+        self.assertEqual(data['fee_rate_percent'], '1.00')
+
+    def test_total_fee_due_matches_the_sales_report_project_share(self):
+        report = self.client.get(
+            reverse('reports:sales'), {'group_by': 'sponsor', 'sponsor_id': self.alpha.pk}
+        )
+        self.assertEqual(
+            report.data['summary']['project_share_usd'], self.invoice()['total_fee_usd']
+        )
+
+    def test_total_fee_follows_the_period_and_is_zero_when_empty(self):
+        self.assertEqual(self.invoice(start_date='2026-11-10')['total_fee_usd'], '0.5245')
+        self.assertEqual(self.invoice(start_date='2027-01-01')['total_fee_usd'], '0.0000')
+
+    def test_exports_show_the_summary_and_total_fee_due(self):
+        params = {'sponsor_id': self.alpha.pk}
+        response = self.client.get(self.export_url, {**params, 'file_format': 'csv'})
+        rows = list(csv.reader(StringIO(response.content.decode('utf-8-sig'))))
+        self.assertEqual(
+            rows[4:8],
+            [
+                ['Completed sales', '4'],
+                ['Total sales (USD)', '82.45'],
+                ['Fee rate', '1.00%'],
+                ['Total fee due (USD)', '0.8245'],
+            ],
+        )
+        self.assertEqual(rows[-1], ['Total fee due (1.00%)', '', '', '', '', '', '', '0.8245'])
+
+        html = self.client.get(self.export_url, {**params, 'file_format': 'html'})
+        self.assertContains(html, 'Invoice summary')
+        self.assertContains(html, 'Total fee due (1.00%): $0.8245')
 
         pdf = self.client.get(self.export_url, {**params, 'file_format': 'pdf'})
         self.assertEqual(pdf.status_code, 200)
