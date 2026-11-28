@@ -52,3 +52,10 @@
   gap: 0.5rem;
   justify-content: space-between;
 }
+
+.catalog-featured-badge {
+  background: var(--warning-soft);
+  border: 1px solid var(--warning-line);
+  color: var(--warning-ink);
+  margin-left: 0.35rem;
+}

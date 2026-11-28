@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
+import { getFeaturedCatalog } from 'api/catalog';
 import PageHeader from 'app/PageHeader';
 import StatePanel from 'components/feedback/StatePanel';
 import { useCart } from 'features/cart/CartContext';
@@ -13,6 +14,7 @@ import ProductGrid from '../components/ProductGrid';
 import useCatalogPage from '../hooks/useCatalogPage';
 import useCatalogPagination from '../hooks/useCatalogPagination';
 import useCatalogFilters from '../hooks/useCatalogFilters';
+import useApiRequest from 'hooks/useApiRequest';
 import '../Catalog.css';
 
 const numbers = new Intl.NumberFormat('en-US');
@@ -27,7 +29,15 @@ export default function DriverCatalogPage() {
   });
   const [accessError, setAccessError] = useState(null);
   const cartFooter = useDriverProductFooter();
-  useReloadAfterPurchase(reload);
+  // The sponsor's highlighted rewards, shown above the full list on page 1.
+  const { data: featured, reload: reloadFeatured } = useApiRequest(
+    useCallback(() => getFeaturedCatalog(), []),
+  );
+  const reloadAll = useCallback(() => {
+    reload();
+    reloadFeatured();
+  }, [reload, reloadFeatured]);
+  useReloadAfterPurchase(reloadAll);
   const error = accessError || loadError;
   const denied = [401, 403, 409].includes(error?.status);
   const busy = status === 'loading' && !denied;
@@ -120,11 +130,31 @@ export default function DriverCatalogPage() {
               </small>
               {stale && <span className="catalog-balance-stale">May be out of date</span>}
             </section>
+            {!search.active && page === 1 && featured?.results?.length > 0 && (
+              <section className="catalog-featured" aria-labelledby="catalog-featured-heading">
+                <header>
+                  <h2 id="catalog-featured-heading">Featured rewards</h2>
+                  <p>Rewards {visible.sponsor.name} especially wants you to see.</p>
+                </header>
+                <ProductGrid label="Featured rewards">
+                  {featured.results.map((product) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      viewer="driver"
+                      pricing={featured.pricing}
+                      pointBalance={featured.point_balance}
+                      footer={cartFooter(product)}
+                    />
+                  ))}
+                </ProductGrid>
+              </section>
+            )}
             <div className="catalog-toolbar">
               <CatalogFilters search={search} count={visible.count} noun="reward" />
               {/* A real read-only refresh action lets Drivers update a balance
                   changed elsewhere without reloading the entire application. */}
-              <button className="button" type="button" disabled={busy} onClick={reload}>
+              <button className="button" type="button" disabled={busy} onClick={reloadAll}>
                 {busy ? 'Refreshing…' : 'Refresh catalog'}
               </button>
             </div>

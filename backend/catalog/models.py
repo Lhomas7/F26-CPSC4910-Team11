@@ -8,6 +8,9 @@ from django.db import models
 class CatalogProduct(models.Model):
     """A sponsor reward, entered manually or linked to an external provider."""
 
+    # Keeps the featured section a highlight rather than a second catalog.
+    MAX_FEATURED_PER_SPONSOR = 12
+
     sponsor = models.ForeignKey(
         'accounts.SponsorCompany',
         on_delete=models.PROTECT,
@@ -35,6 +38,8 @@ class CatalogProduct(models.Model):
     )
     # Manual availability is not a claim about a future provider's live stock.
     is_available = models.BooleanField(default=True)
+    # Sponsors highlight a few products in a "Featured" section of the catalog.
+    is_featured = models.BooleanField(default=False)
     # Both identifiers are absent for manually entered products. Imported
     # products are unique within one sponsor's catalog, not across sponsors.
     provider = models.CharField(max_length=100, null=True, blank=True)
@@ -69,6 +74,10 @@ class CatalogProduct(models.Model):
             models.Index(
                 fields=('sponsor', 'is_available'),
                 name='catalog_sponsor_available_idx',
+            ),
+            models.Index(
+                fields=('sponsor', 'is_featured'),
+                name='catalog_sponsor_featured_idx',
             ),
         ]
 

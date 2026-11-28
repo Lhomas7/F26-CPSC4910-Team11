@@ -13,6 +13,7 @@ from catalog.services import (
     create_catalog_product,
     delete_catalog_product,
     update_product_availability,
+    update_product_featured,
 )
 from catalog.services.access import sponsor_catalog_scope
 from catalog.services.provider_import import import_provider_product, refresh_provider_product
@@ -92,6 +93,21 @@ class SponsorProductAvailabilityView(APIView):
 
     def patch(self, request, product_id):
         product = update_product_availability(
+            user=request.user,
+            product_id=product_id,
+            data=request.data,
+        )
+        return Response(CatalogProductSerializer(product).data)
+
+
+@method_decorator(never_cache, name='dispatch')
+class SponsorProductFeaturedView(APIView):
+    """Add a product to, or remove it from, the catalog's featured section."""
+
+    permission_classes = [IsAuthenticated, SponsorAccount, MFAEnrolled]
+
+    def patch(self, request, product_id):
+        product = update_product_featured(
             user=request.user,
             product_id=product_id,
             data=request.data,

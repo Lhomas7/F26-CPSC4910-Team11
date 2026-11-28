@@ -47,7 +47,7 @@ function readCatalog(data) {
  * Ownership is resolved by the server, not accepted as a sponsor ID here.
  * Unconfigured point_cost/can_afford values are null, never zero/false defaults.
  */
-export function getCatalog(page = 1, { q = '', availability = '' } = {}) {
+export function getCatalog(page = 1, { q = '', availability = '', featured = false } = {}) {
   if (!Number.isSafeInteger(page) || page < 1) {
     throw new RangeError('Catalog page must be a positive whole number.');
   }
@@ -56,10 +56,16 @@ export function getCatalog(page = 1, { q = '', availability = '' } = {}) {
   if (page !== 1) params.set('page', String(page));
   if (q.trim()) params.set('q', q.trim());
   if (availability) params.set('availability', availability);
+  if (featured) params.set('featured', 'true');
   const query = params.toString();
   return request(`/catalog/${query ? `?${query}` : ''}`)
     .then(readJson)
     .then(readCatalog);
+}
+
+/** The sponsor's available featured rewards, for the catalog's highlight section. */
+export function getFeaturedCatalog() {
+  return getCatalog(1, { featured: true, availability: 'available' });
 }
 
 export function setProductAvailability(productId, isAvailable) {
@@ -86,6 +92,31 @@ export function setProductAvailability(productId, isAvailable) {
       ) {
         throw new ApiError(
           'The server did not confirm the availability update. Refresh the catalog to verify it.',
+          502,
+          product,
+        );
+      }
+      return product;
+    });
+}
+
+/** Add one of the sponsor's products to, or remove it from, the featured section. */
+export function setProductFeatured(productId, isFeatured) {
+  if (!Number.isSafeInteger(productId) || productId < 1) {
+    throw new RangeError('Product ID must be a positive whole number.');
+  }
+  if (typeof isFeatured !== 'boolean') {
+    throw new TypeError('Featured must be a boolean.');
+  }
+  return request(`/sponsor/catalog/products/${productId}/featured/`, {
+    method: 'PATCH',
+    body: { is_featured: isFeatured },
+  })
+    .then(readJson)
+    .then((product) => {
+      if (!isProduct(product) || product.id !== productId || product.is_featured !== isFeatured) {
+        throw new ApiError(
+          'The server did not confirm the featured update. Refresh the catalog to verify it.',
           502,
           product,
         );

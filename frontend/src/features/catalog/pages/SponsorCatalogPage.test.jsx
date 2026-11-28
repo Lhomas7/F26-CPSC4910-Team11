@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 
-import { deleteProduct, getCatalog, setProductAvailability } from 'api/catalog';
+import { deleteProduct, getCatalog, setProductAvailability, setProductFeatured } from 'api/catalog';
 import { useAuth } from 'auth/AuthContext';
 import CatalogPage from './CatalogPage';
 
@@ -68,6 +68,7 @@ beforeEach(() => {
   getCatalog.mockReset();
   setProductAvailability.mockReset();
   deleteProduct.mockReset();
+  setProductFeatured.mockReset();
 });
 
 test('deletes a product after confirming and reloads the catalog', async () => {
@@ -483,4 +484,42 @@ test('filters by availability, alone and combined with a search', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
   expect(await screen.findByRole('heading', { name: product.name })).toBeInTheDocument();
   expect(screen.getByLabelText('Current location')).toHaveTextContent(/^\/catalog$/);
+});
+
+test('features a product and can remove it again', async () => {
+  getCatalog.mockResolvedValue(response());
+  setProductFeatured
+    .mockResolvedValueOnce({ ...product, is_featured: true })
+    .mockResolvedValueOnce({ ...product, is_featured: false });
+  renderPage();
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Feature product: Travel Mug' }));
+
+  expect(
+    await screen.findByRole('button', { name: 'Remove from featured: Travel Mug' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  expect(setProductFeatured).toHaveBeenCalledWith(1, true);
+  expect(screen.getByText('Featured')).toBeInTheDocument();
+  expect(screen.getByText('Travel Mug is now featured.')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove from featured: Travel Mug' }));
+  expect(
+    await screen.findByRole('button', { name: 'Feature product: Travel Mug' }),
+  ).toBeInTheDocument();
+  expect(setProductFeatured).toHaveBeenLastCalledWith(1, false);
+});
+
+test('explains when the featured section is full', async () => {
+  getCatalog.mockResolvedValue(response());
+  setProductFeatured.mockRejectedValue(
+    Object.assign(new Error('Invalid request.'), {
+      status: 400,
+      data: { is_featured: ['You can feature up to 12 products.'] },
+    }),
+  );
+  renderPage();
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Feature product: Travel Mug' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('You can feature up to 12 products.');
 });

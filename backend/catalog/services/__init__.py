@@ -13,6 +13,7 @@ from .products import (
     create_catalog_product,
     delete_catalog_product,
     update_product_availability,
+    update_product_featured,
 )
 
 __all__ = [
@@ -22,6 +23,7 @@ __all__ = [
     'create_catalog_product',
     'delete_catalog_product',
     'update_product_availability',
+    'update_product_featured',
     'browse_catalog',
     'get_cart',
     'add_to_cart',

@@ -5,7 +5,11 @@ from rest_framework.exceptions import ValidationError
 
 from accounts.services.notify import notify_drivers_of_new_product
 from catalog.models import CatalogProduct
-from catalog.serializers import ProductAvailabilitySerializer, ProductCreateSerializer
+from catalog.serializers import (
+    ProductAvailabilitySerializer,
+    ProductCreateSerializer,
+    ProductFeaturedSerializer,
+)
 
 from .access import sponsor_catalog_scope
 
@@ -48,6 +52,34 @@ def update_product_availability(*, user, product_id, data):
         product.is_available = available
         # Do not save stale copies of unrelated fields during a narrow update.
         product.save(update_fields=['is_available', 'updated_at'])
+    return product
+
+
+@transaction.atomic
+def update_product_featured(*, user, product_id, data):
+    """Add one of the sponsor's own products to, or remove it from, the featured section."""
+    scope = sponsor_catalog_scope(user)
+    product = get_object_or_404(
+        scope.restrict(CatalogProduct.objects.select_for_update()),
+        pk=product_id,
+    )
+    serializer = ProductFeaturedSerializer(data=data)
+    serializer.is_valid(raise_exception=True)
+    featured = serializer.validated_data['is_featured']
+    if product.is_featured == featured:
+        return product
+    if featured:
+        limit = CatalogProduct.MAX_FEATURED_PER_SPONSOR
+        count = scope.restrict(CatalogProduct.objects.filter(is_featured=True)).count()
+        if count >= limit:
+            raise ValidationError(
+                {
+                    'is_featured': f'You can feature up to {limit} products. '
+                    'Remove one from the featured section first.'
+                }
+            )
+    product.is_featured = featured
+    product.save(update_fields=['is_featured', 'updated_at'])
     return product
 
 
