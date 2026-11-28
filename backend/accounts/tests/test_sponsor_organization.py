@@ -5,7 +5,7 @@ from rest_framework.test import APITestCase
 
 from drivers.testing import create_driver
 
-from ..models import SponsorAccount, SponsorCompany
+from ..models import AdminImpersonationEvent, SponsorAccount, SponsorCompany
 from .common import enroll_totp
 
 PASSWORD = 'ExamplePassword123!'
@@ -331,7 +331,7 @@ class SponsorPricingTests(APITestCase):
         self.company.refresh_from_db()
         self.assertEqual(self.company.points_per_dollar, 100)
 
-    def test_admin_viewing_as_the_sponsor_cannot_change_the_rate(self):
+    def test_admin_viewing_as_the_sponsor_can_change_the_rate_and_it_is_audited(self):
         admin = get_user_model().objects.create_user(username='pricing.admin', is_staff=True)
         enroll_totp(admin)
         self.client.force_login(admin)
@@ -345,6 +345,84 @@ class SponsorPricingTests(APITestCase):
             self.url, {'points_per_dollar': 1}, content_type='application/json'
         )
 
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.company.refresh_from_db()
-        self.assertEqual(self.company.points_per_dollar, 100)
+        self.assertEqual(self.company.points_per_dollar, 1)
+        self.assertTrue(
+            AdminImpersonationEvent.objects.filter(
+                admin=admin, target=self.sponsor, action='action', reason=f'PATCH {self.url}'
+            ).exists()
+        )
+
+
+class SponsorPointLimitsTests(APITestCase):
+    url = reverse('accounts:sponsor-organization-point-limits')
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.company = SponsorCompany.objects.create(name='Palmetto Freight')
+        cls.other = SponsorCompany.objects.create(name='Blue Ridge Haulers')
+        cls.sponsor = make_sponsor('limits.sponsor', cls.company)
+        cls.driver_user = get_user_model().objects.create_user(
+            username='limits.driver', password=PASSWORD
+        )
+        create_driver(
+            user=cls.driver_user, name='Limits Driver', sponsor=cls.company, status='approved'
+        )
+
+    def test_sponsor_reads_and_sets_limits_for_their_own_company(self):
+        self.client.force_authenticate(self.sponsor)
+        self.assertEqual(
+            self.client.get(self.url).json(),
+            {'min_points_per_transaction': None, 'max_points_per_transaction': None},
+        )
+
+        response = self.client.patch(
+            self.url,
+            {'min_points_per_transaction': 5, 'max_points_per_transaction': 500},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.company.refresh_from_db()
+        self.other.refresh_from_db()
+        self.assertEqual(
+            (self.company.min_points_per_transaction, self.company.max_points_per_transaction),
+            (5, 500),
+        )
+        self.assertIsNone(self.other.max_points_per_transaction)
+
+    def test_limits_can_be_cleared(self):
+        self.company.max_points_per_transaction = 100
+        self.company.save()
+        self.client.force_authenticate(self.sponsor)
+
+        response = self.client.patch(
+            self.url, {'max_points_per_transaction': None}, format='json'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.company.refresh_from_db()
+        self.assertIsNone(self.company.max_points_per_transaction)
+
+    def test_rejects_out_of_range_and_inverted_limits(self):
+        self.client.force_authenticate(self.sponsor)
+        for data in (
+            {'min_points_per_transaction': 0},
+            {'max_points_per_transaction': 1_000_001},
+            {'max_points_per_transaction': 'abc'},
+            {'min_points_per_transaction': 50, 'max_points_per_transaction': 10},
+        ):
+            with self.subTest(data=data):
+                response = self.client.patch(self.url, data, format='json')
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+        self.company.max_points_per_transaction = 10
+        self.company.save()
+        response = self.client.patch(self.url, {'min_points_per_transaction': 20}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('max_points_per_transaction', response.json())
+
+    def test_drivers_are_refused(self):
+        self.client.force_authenticate(self.driver_user)
+        self.assertEqual(self.client.get(self.url).status_code, status.HTTP_403_FORBIDDEN)

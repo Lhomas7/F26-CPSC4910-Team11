@@ -107,17 +107,6 @@ test('pending drivers see why the cart is unavailable', async () => {
   expect(await screen.findByText(/must approve your Driver account/)).toBeInTheDocument();
 });
 
-test('View-As shows the cart read-only', async () => {
-  getCart.mockResolvedValue(cartWith([mug]));
-  renderButton({ viewingAs: true });
-  fireEvent.click(await screen.findByRole('button', { name: 'Cart, 1 item' }));
-  const dialog = await screen.findByRole('dialog');
-  expect(within(dialog).getByText(/cart is read-only/)).toBeInTheDocument();
-  expect(
-    within(dialog).getByRole('button', { name: 'Remove Travel Mug from cart' }),
-  ).toBeDisabled();
-});
-
 test('Escape closes the drawer', async () => {
   getCart.mockResolvedValue(cartWith([]));
   renderButton();
@@ -178,13 +167,6 @@ test('checkout is disabled when the driver is short of points', async () => {
 test('checkout is disabled while a reward is unavailable', async () => {
   getCart.mockResolvedValue(cartWith([{ ...mug, is_available: false }]));
   renderButton();
-  const dialog = await openDrawer(1);
-  expect(await within(dialog).findByRole('button', { name: 'Check out' })).toBeDisabled();
-});
-
-test('checkout is disabled during View-As', async () => {
-  getCart.mockResolvedValue(cartWith([mug]));
-  renderButton({ viewingAs: true });
   const dialog = await openDrawer(1);
   expect(await within(dialog).findByRole('button', { name: 'Check out' })).toBeDisabled();
 });
@@ -317,14 +299,6 @@ test('a failed clear shows the error and keeps the cart', async () => {
 
   expect(await within(dialog).findByText('Your cart could not be cleared right now.')).toBeInTheDocument();
   expect(within(dialog).getByRole('list', { name: 'Rewards in your cart' })).toBeInTheDocument();
-});
-
-test('View-As cannot clear the cart', async () => {
-  getCart.mockResolvedValue(cartWith([mug]));
-  renderButton({ viewingAs: true });
-  const dialog = await openDrawer(1);
-  await within(dialog).findByRole('button', { name: 'Check out' });
-  expect(within(dialog).queryByRole('button', { name: 'Clear cart' })).not.toBeInTheDocument();
 });
 
 test('a free order confirms that no points were deducted', async () => {

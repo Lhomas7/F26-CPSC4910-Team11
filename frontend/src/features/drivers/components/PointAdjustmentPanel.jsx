@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { adjustDriverPoints } from 'api';
 import { announceNotificationsChanged } from 'app/notificationEvents';
@@ -11,7 +11,16 @@ function firstError(error, field) {
   return Array.isArray(value) ? value[0] : value;
 }
 
-export default function PointAdjustmentPanel({ driverId, driverName, balance, onAdjusted }) {
+export default function PointAdjustmentPanel({
+  driverId,
+  driverName,
+  balance,
+  limits,
+  onAdjusted,
+}) {
+  // The organization's per-transaction bounds; blank ones fall back to 1 and the system cap.
+  const minAmount = limits?.min ?? 1;
+  const maxAmount = limits?.max ?? MAX_ADJUSTMENT;
   const [mode, setMode] = useState('award');
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
@@ -20,6 +29,13 @@ export default function PointAdjustmentPanel({ driverId, driverName, balance, on
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [validationFailed, setValidationFailed] = useState(false);
+  const confirmationRef = useRef(null);
+  const deducting = mode === 'deduct';
+
+  // Move keyboard and screen reader focus to the review step when it opens.
+  useEffect(() => {
+    if (confirming) confirmationRef.current?.focus();
+  }, [confirming]);
 
   const changeMode = (nextMode) => {
     setMode(nextMode);
@@ -34,8 +50,10 @@ export default function PointAdjustmentPanel({ driverId, driverName, balance, on
     const numericAmount = Number(amount);
     if (!/^\d+$/.test(amount) || !Number.isSafeInteger(numericAmount) || numericAmount < 1) {
       nextErrors.amount = 'Enter a whole number greater than zero.';
-    } else if (numericAmount > MAX_ADJUSTMENT) {
-      nextErrors.amount = `Enter ${MAX_ADJUSTMENT.toLocaleString()} points or fewer.`;
+    } else if (numericAmount < minAmount) {
+      nextErrors.amount = `Your organization requires at least ${minAmount.toLocaleString()} points per change.`;
+    } else if (numericAmount > maxAmount) {
+      nextErrors.amount = `Enter ${maxAmount.toLocaleString()} points or fewer.`;
     } else if (mode === 'deduct' && numericAmount > balance) {
       nextErrors.amount = `This driver only has ${balance.toLocaleString()} points available.`;
     }
@@ -61,7 +79,8 @@ export default function PointAdjustmentPanel({ driverId, driverName, balance, on
       return;
     }
     setValidationFailed(false);
-    if (mode === 'deduct' && !confirming) {
+    // Every change, award or deduction, is reviewed before it is saved.
+    if (!confirming) {
       setConfirming(true);
       return;
     }
@@ -151,7 +170,7 @@ export default function PointAdjustmentPanel({ driverId, driverName, balance, on
               />
               <small id="point-amount-help" className={errors.amount ? 'point-field-error' : ''}>
                 {errors.amount ||
-                  `Enter a whole number from 1 to ${MAX_ADJUSTMENT.toLocaleString()}.${mode === 'deduct' ? ` ${balance.toLocaleString()} points are available.` : ''}`}
+                  `Enter a whole number from ${minAmount.toLocaleString()} to ${maxAmount.toLocaleString()}.${mode === 'deduct' ? ` ${balance.toLocaleString()} points are available.` : ''}`}
               </small>
             </div>
             <div className="point-adjustment-field">
@@ -182,34 +201,46 @@ export default function PointAdjustmentPanel({ driverId, driverName, balance, on
           </div>
           {confirming && (
             <div
-              className="point-confirmation"
+              ref={confirmationRef}
+              tabIndex={-1}
+              className={`point-confirmation${deducting ? '' : ' is-award'}`}
               role="alertdialog"
               aria-labelledby="point-confirmation-title"
+              aria-describedby="point-confirmation-summary"
             >
-              <strong id="point-confirmation-title">Confirm point deduction</strong>
-              <p>
-                Deduct {Number(amount).toLocaleString()} points from {driverName || 'this driver'}?
-                Their balance will go from {balance.toLocaleString()} to{' '}
-                {(balance - Number(amount)).toLocaleString()} points.
+              <strong id="point-confirmation-title">
+                {deducting ? 'Confirm point deduction' : 'Confirm point award'}
+              </strong>
+              <p id="point-confirmation-summary">
+                {deducting ? 'Deduct' : 'Award'} {Number(amount).toLocaleString()} points{' '}
+                {deducting ? 'from' : 'to'} {driverName || 'this driver'}? Their balance will go
+                from {balance.toLocaleString()} to{' '}
+                {(balance + (deducting ? -1 : 1) * Number(amount)).toLocaleString()} points.
               </p>
               <div className="point-confirmation-actions">
                 <button type="button" onClick={() => setConfirming(false)} disabled={saving}>
                   Go back
                 </button>
-                <button className="danger" type="submit" disabled={saving}>
-                  {saving ? 'Deducting…' : 'Confirm deduction'}
+                <button
+                  className={deducting ? 'danger' : 'primary'}
+                  type="submit"
+                  disabled={saving}
+                >
+                  {saving
+                    ? deducting
+                      ? 'Deducting…'
+                      : 'Awarding…'
+                    : deducting
+                      ? 'Confirm deduction'
+                      : 'Confirm award'}
                 </button>
               </div>
             </div>
           )}
           {!confirming && (
             <div className="point-adjustment-submit">
-              <button
-                className={mode === 'deduct' ? 'danger' : 'primary'}
-                type="submit"
-                disabled={saving}
-              >
-                {saving ? 'Saving…' : mode === 'award' ? 'Award points' : 'Review deduction'}
+              <button className={deducting ? 'danger' : 'primary'} type="submit" disabled={saving}>
+                {deducting ? 'Review deduction' : 'Review award'}
               </button>
             </div>
           )}

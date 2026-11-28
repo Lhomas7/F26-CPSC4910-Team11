@@ -112,12 +112,15 @@ test('a refused application shows each sponsor the server named', async () => {
   );
 });
 
-test('an administrator viewing as the driver cannot apply for them', async () => {
+test('an administrator viewing as the driver can apply for them', async () => {
+  api.applyToSponsors.mockResolvedValue({ active_sponsor_id: alpha.id, memberships: MEMBERSHIPS });
   renderPage({ viewingAs: true });
 
-  expect(await screen.findByText(/viewing as this driver/i)).toBeInTheDocument();
-  expect(screen.getByRole('checkbox', { name: 'Delta Lines' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  expect(await screen.findByText(/recorded under your administrator account/i)).toBeInTheDocument();
+  userEvent.click(screen.getByRole('checkbox', { name: 'Delta Lines' }));
+  userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+  await waitFor(() => expect(api.applyToSponsors).toHaveBeenCalledWith([delta.id]));
 });
 
 test('another approved sponsor can be chosen from the list', async () => {

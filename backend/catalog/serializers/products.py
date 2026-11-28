@@ -71,6 +71,11 @@ class ProductAvailabilitySerializer(StrictInputSerializer):
     is_available = AvailabilityField()
 
 
+class ProductFeaturedSerializer(StrictInputSerializer):
+    # The same strict JSON-boolean rule as availability.
+    is_featured = AvailabilityField()
+
+
 class CatalogProductSerializer(serializers.ModelSerializer):
     provider_data_stale = serializers.SerializerMethodField()
 
@@ -90,6 +95,7 @@ class CatalogProductSerializer(serializers.ModelSerializer):
             'image_url',
             'price_usd',
             'is_available',
+            'is_featured',
             'provider',
             'external_product_id',
             'last_synced_at',

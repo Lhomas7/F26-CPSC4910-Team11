@@ -2,6 +2,7 @@ from django.urls import path
 
 from ..views.sponsor_organization import (
     SponsorOrganizationView,
+    SponsorPointLimitsView,
     SponsorPricingView,
     SponsorTeamListView,
     SponsorTeamMemberView,
@@ -13,6 +14,11 @@ urlpatterns = [
         'sponsor/organization/pricing/',
         SponsorPricingView.as_view(),
         name='sponsor-organization-pricing',
+    ),
+    path(
+        'sponsor/organization/point-limits/',
+        SponsorPointLimitsView.as_view(),
+        name='sponsor-organization-point-limits',
     ),
     path('sponsor/team/', SponsorTeamListView.as_view(), name='sponsor-team'),
     path(

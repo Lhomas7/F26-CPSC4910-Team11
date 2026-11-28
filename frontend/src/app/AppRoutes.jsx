@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from 'auth/AuthContext';
 import StatePanel from 'components/feedback/StatePanel';
 import { AboutPage } from 'features/about';
+import { FaqPage } from 'features/help';
 import { AccountPage } from 'features/accounts';
 import {
   AddUserPage,
@@ -11,12 +12,7 @@ import {
   DriverAccountPage,
   SponsorAccountPage,
 } from 'features/admin-users';
-import {
-  AdminResetPasswordPage,
-  ForgotPasswordPage,
-  LoginPage,
-  ResetPasswordPage,
-} from 'features/authentication';
+import { ForgotPasswordPage, LoginPage, ResetPasswordPage } from 'features/authentication';
 import { DriverDetailPage, DriverListPage } from 'features/drivers';
 import { AddProductPage, CatalogPage, ImportProductPage } from 'features/catalog';
 import { BulkUploadPage } from 'features/bulk-upload';
@@ -32,7 +28,7 @@ import {
   SponsorPurchaseDetailPage,
   SponsorPurchaseHistoryPage,
 } from 'features/purchases';
-import { SalesReportsPage } from 'features/reports';
+import { InvoicePage, SalesReportsPage } from 'features/reports';
 import { AppLayout } from './AppLayout';
 import { PAGE_ROLES } from './navigation';
 
@@ -62,7 +58,6 @@ export function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password/:uid/:token" element={<ResetPasswordPage />} />
-      <Route path="/admin-reset-password/:uid/:token" element={<AdminResetPasswordPage />} />
       <Route path="/terms" element={<TermsPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
       {/* Unlinked sandbox for the drawn assets in components/assets. */}
@@ -145,6 +140,14 @@ export function AppRoutes() {
           }
         />
         <Route
+          path="/reports/invoices"
+          element={
+            <RequireAuth roles={PAGE_ROLES.reports}>
+              <InvoicePage />
+            </RequireAuth>
+          }
+        />
+        <Route
           path="/users/new"
           element={
             <RequireAuth roles={PAGE_ROLES.users}>
@@ -209,6 +212,7 @@ export function AppRoutes() {
           }
         />
         <Route path="/about" element={<AboutPage />} />
+        <Route path="/faq" element={<FaqPage />} />
         <Route
           path="/drivers/:driverId/purchases"
           element={

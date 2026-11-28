@@ -34,6 +34,8 @@ export default function PointHistoryList({
   showSponsor = false,
   onUndo,
   undoingId = null,
+  // Entries after this time are marked "New" (the driver's previous visit).
+  newSince = null,
 }) {
   if (!entries.length) return <p className="point-history-empty">{emptyText}</p>;
 
@@ -41,6 +43,7 @@ export default function PointHistoryList({
     <ol className={`point-history${detailStyle ? ' point-history-detail' : ''}`}>
       {entries.map((entry) => {
         const deduction = entry.point_change < 0;
+        const isNew = Boolean(newSince) && new Date(entry.changed_at) > new Date(newSince);
         const amount = (
           <strong
             className={`badge point-history-change ${deduction ? 'badge-danger' : 'badge-success'}`}
@@ -50,7 +53,7 @@ export default function PointHistoryList({
           </strong>
         );
         return (
-          <li className="point-history-entry" key={entry.id}>
+          <li className={`point-history-entry${isNew ? ' is-new' : ''}`} key={entry.id}>
             <div className="point-history-main">
               {detailStyle && (
                 <div className="point-history-entry-heading">
@@ -60,6 +63,7 @@ export default function PointHistoryList({
                     {entry.is_purchase ? 'Reward purchase' : deduction ? 'Deduction' : 'Award'}
                   </span>
                   {amount}
+                  {isNew && <span className="badge badge-new">New</span>}
                 </div>
               )}
               {showDriver && (

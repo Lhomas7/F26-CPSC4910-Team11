@@ -14,7 +14,13 @@ from accounts.middleware import (
     IMPERSONATION_STARTED_KEY,
     IMPERSONATION_TARGET_KEY,
 )
-from accounts.models import Notification, RegistrationSettings, SponsorAccount, SponsorCompany
+from accounts.models import (
+    AdminImpersonationEvent,
+    Notification,
+    RegistrationSettings,
+    SponsorAccount,
+    SponsorCompany,
+)
 from accounts.serializers.registration import MAX_SPONSOR_APPLICATIONS
 from accounts.tests.common import enroll_totp
 
@@ -244,14 +250,23 @@ class DriverSponsorApiTests(SponsorDataMixin, APITestCase):
         session.save()
         return client
 
-    def test_view_as_can_switch_but_not_apply(self):
+    def test_view_as_can_switch_and_apply_for_the_driver(self):
         add_membership(self.driver, self.alpha, APPROVED)
-        add_membership(self.driver, self.beta, APPROVED)
         client = self.view_as_client()
 
-        response = client.post(self.apply_url, {'sponsor_ids': [self.closed.pk]}, format='json')
-        self.assertEqual(response.status_code, 403)
-        self.assertEqual(self.switch(self.beta.pk, client).status_code, 200)
+        response = client.post(self.apply_url, {'sponsor_ids': [self.beta.pk]}, format='json')
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(membership_status(self.driver, self.beta), PENDING)
+        # The application records the administrator who submitted it.
+        change = DriverStatusChange.objects.filter(driver=self.driver, sponsor=self.beta).get()
+        self.assertEqual(change.changed_by_user, self.admin)
+        self.assertTrue(
+            AdminImpersonationEvent.objects.filter(
+                admin=self.admin, target=self.driver_user, action='action'
+            ).exists()
+        )
+        self.assertEqual(self.switch(self.alpha.pk, client).status_code, 200)
 
     def test_one_approved_sponsor_is_the_default(self):
         add_membership(self.driver, self.beta, APPROVED)

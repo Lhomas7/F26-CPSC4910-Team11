@@ -4,9 +4,11 @@ import { Link } from 'react-router-dom';
 import BrandMark from 'components/branding/BrandMark';
 import './LegalPage.css';
 
-const EFFECTIVE_DATE = 'October 2, 2026';
+const TERMS_EFFECTIVE_DATE = 'October 2, 2026';
+// Revised to match what the application stores after the Sprint 10 features.
+const PRIVACY_EFFECTIVE_DATE = 'November 28, 2026';
 
-function LegalPage({ title, summary, children }) {
+function LegalPage({ title, summary, effectiveDate, children }) {
   useEffect(() => {
     document.title = `${title} | Good Driver Incentive Program`;
   }, [title]);
@@ -27,7 +29,7 @@ function LegalPage({ title, summary, children }) {
           <p className="legal-eyebrow">Good Driver Incentive Program</p>
           <h1>{title}</h1>
           <p>{summary}</p>
-          <p className="legal-effective">Effective date: {EFFECTIVE_DATE}</p>
+          <p className="legal-effective">Effective date: {effectiveDate}</p>
         </header>
         <aside className="legal-course-notice">
           <strong>Course-project notice</strong>
@@ -53,6 +55,7 @@ export function TermsPage() {
     <LegalPage
       title="Terms of Service"
       summary="Rules for accessing and using the Good Driver Incentive Program course application."
+      effectiveDate={TERMS_EFFECTIVE_DATE}
     >
       <section>
         <h2>1. Acceptance of these terms</h2>
@@ -176,6 +179,7 @@ export function PrivacyPage() {
     <LegalPage
       title="Privacy Notice"
       summary="How the Good Driver Incentive Program course application handles information."
+      effectiveDate={PRIVACY_EFFECTIVE_DATE}
     >
       <section>
         <h2>1. Scope</h2>
@@ -191,32 +195,59 @@ export function PrivacyPage() {
         <ul>
           <li>
             <strong>Account information:</strong> name, username, email address, password hash,
-            account role, status, and sponsor-organization relationship.
+            account role, whether the account is active, sign-up and last sign-in times, and which
+            sponsor organizations you belong to.
           </li>
           <li>
-            <strong>Profile information:</strong> information you update and an optional profile
-            image.
+            <strong>Profile information:</strong> the name and contact telephone number on a driver
+            profile, an optional profile image, and anything else you update on the Account page.
+            Sponsors also keep public organization details and support contact names, emails,
+            telephone numbers, and hours.
           </li>
           <li>
-            <strong>Security information:</strong> login-attempt records, session and CSRF cookies,
-            MFA preferences, encrypted authenticator secrets, hashed verification or backup codes,
-            and an optional telephone number for SMS verification.
+            <strong>Sponsor membership records:</strong> each application to a sponsor, its status
+            (pending, approved, rejected, or dropped), the reason and person behind each status
+            change, and details a sponsor records about its own drivers, such as employee ID,
+            vehicle or route, and hire date.
           </li>
           <li>
-            <strong>Program information:</strong> driver enrollment status, sponsor relationships,
-            notifications, and other incentive-program records entered as features are enabled.
+            <strong>Sponsor notes:</strong> sponsors can keep internal notes about a driver, with
+            the author and time. These notes are visible to that sponsor organization, not to the
+            driver.
           </li>
           <li>
-            <strong>Administrative audit information:</strong> administrator and target accounts,
-            role, timestamps, action type, and IP address for impersonation or support sessions.
+            <strong>Points and purchases:</strong> every point award, deduction, and undo, with the
+            amount, reason, time, and who made it; reward carts; completed and cancelled purchases,
+            including the items, prices, point costs, and resulting balance; and each sale&apos;s
+            dollar amount and program fee for sponsor billing and reports.
+          </li>
+          <li>
+            <strong>Notifications:</strong> in-app notifications and your choices about which alerts
+            you receive and whether by email or text message.
+          </li>
+          <li>
+            <strong>Security information:</strong> sign-in attempt records (username, account,
+            outcome, and time); hashes of recent passwords so they cannot be reused; MFA settings,
+            encrypted authenticator secrets, an encrypted telephone number for SMS codes, and hashed
+            verification and backup codes; hashed email-verification codes used during registration;
+            and, if you mark a browser as trusted, a hash of a random device token. Trusted-browser
+            records do not include your IP address, browser details, or location.
+          </li>
+          <li>
+            <strong>Administrative audit information:</strong> when an administrator views the
+            application as another user or sets another user&apos;s password, the administrator and
+            target accounts, role, action, reason where given, time, and IP address.
           </li>
           <li>
             <strong>Technical information:</strong> information ordinarily sent with web requests,
-            such as request time, browser-generated headers, and security-cookie data.
+            such as request time and browser-generated headers. It is used to serve and secure
+            requests, not to build a profile of you.
           </li>
         </ul>
         <p>
-          Do not submit highly sensitive personal information that the application does not request.
+          The application does not ask for postal or shipping addresses, payment card details, or
+          government identification numbers. Do not submit highly sensitive personal information
+          that the application does not request.
         </p>
       </section>
 
@@ -235,11 +266,27 @@ export function PrivacyPage() {
 
       <section>
         <h2>4. Cookies and local browser data</h2>
+        <ul>
+          <li>
+            <strong>Session cookie:</strong> keeps you signed in. Sponsor sessions end after 30
+            minutes of inactivity, administrator and shared-device sessions after 15 minutes.
+          </li>
+          <li>
+            <strong>CSRF cookie:</strong> protects forms and requests from being sent by another
+            website.
+          </li>
+          <li>
+            <strong>Trusted-device cookie:</strong> set only when you answer that a browser is your
+            own, so it is not asked about again. It holds a random token and lasts up to 90 days.
+          </li>
+          <li>
+            <strong>Browser storage:</strong> your light or dark theme choice, and, briefly, the
+            status of a purchase in progress so it is not submitted twice.
+          </li>
+        </ul>
         <p>
-          The application uses session and CSRF cookies needed for sign-in, security, and request
-          validation. It does not currently use advertising cookies or third-party behavioral
-          tracking. Blocking essential cookies may prevent authentication and other features from
-          working.
+          The application does not use advertising cookies, analytics, or third-party behavioral
+          tracking. Blocking essential cookies may prevent sign-in and other features from working.
         </p>
       </section>
 
@@ -247,8 +294,12 @@ export function PrivacyPage() {
         <h2>5. When information may be shared</h2>
         <ul>
           <li>
-            <strong>Within the program:</strong> authorized sponsors and administrators may see
-            information required for their role.
+            <strong>Within the program:</strong> each sponsor you belong to sees your name,
+            username, email, telephone number, membership status, its own point and purchase records
+            for you, and its own notes. Sponsors do not see your points, purchases, or notes from
+            other sponsors. Administrators may see account information and may view and use the
+            application as a driver or sponsor for support; every change they make that way is
+            recorded in the audit log.
           </li>
           <li>
             <strong>Service providers:</strong> hosting, database, email, or SMS providers may
@@ -285,9 +336,10 @@ export function PrivacyPage() {
         <h2>7. Security</h2>
         <p>
           The application uses measures such as password hashing, role-based access controls,
-          security cookies, optional MFA, encrypted authenticator secrets, hashed one-time and
-          backup codes, and administrative audit records. No system can guarantee absolute security.
-          Use a unique password and promptly report suspected unauthorized access.
+          security cookies, automatic sign-out after inactivity, optional or sponsor-required MFA,
+          encrypted authenticator secrets and telephone numbers, hashed one-time and backup codes,
+          and administrative audit records. No system can guarantee absolute security. Use a unique
+          password and promptly report suspected unauthorized access.
         </p>
       </section>
 

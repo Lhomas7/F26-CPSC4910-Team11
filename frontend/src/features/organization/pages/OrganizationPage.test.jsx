@@ -14,6 +14,8 @@ jest.mock('api', () => ({
   setTeamMemberActive: jest.fn(),
   getPricing: jest.fn(),
   updatePricing: jest.fn(),
+  getPointLimits: jest.fn(),
+  updatePointLimits: jest.fn(),
 }));
 jest.mock('auth/AuthContext');
 
@@ -45,6 +47,39 @@ describe('as a sponsor', () => {
     api.getOrganization.mockResolvedValue(organization);
     api.getTeam.mockResolvedValue(team);
     api.getPricing.mockResolvedValue({ points_per_dollar: 100 });
+    api.getPointLimits.mockResolvedValue({
+      min_points_per_transaction: null,
+      max_points_per_transaction: null,
+    });
+  });
+
+  test('sets the minimum and maximum points per transaction', async () => {
+    api.updatePointLimits.mockResolvedValue({
+      min_points_per_transaction: 5,
+      max_points_per_transaction: 500,
+    });
+    render(<OrganizationPage />);
+
+    await userEvent.type(await screen.findByLabelText('Minimum points'), '5');
+    await userEvent.type(screen.getByLabelText('Maximum points'), '500');
+    await userEvent.click(screen.getByRole('button', { name: 'Save point limits' }));
+
+    expect(api.updatePointLimits).toHaveBeenCalledWith({
+      min_points_per_transaction: 5,
+      max_points_per_transaction: 500,
+    });
+    expect(await screen.findByText(/must stay within these limits/)).toBeInTheDocument();
+  });
+
+  test('refuses a maximum below the minimum without calling the server', async () => {
+    render(<OrganizationPage />);
+
+    await userEvent.type(await screen.findByLabelText('Minimum points'), '50');
+    await userEvent.type(screen.getByLabelText('Maximum points'), '10');
+    await userEvent.click(screen.getByRole('button', { name: 'Save point limits' }));
+
+    expect(screen.getByText('The maximum must be at least the minimum.')).toBeInTheDocument();
+    expect(api.updatePointLimits).not.toHaveBeenCalled();
   });
 
   test('changes the point exchange rate', async () => {

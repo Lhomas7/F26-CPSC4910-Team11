@@ -15,6 +15,7 @@ from accounts.middleware import (
     IMPERSONATION_TARGET_KEY,
 )
 from accounts.models import (
+    AdminImpersonationEvent,
     DriverNotificationPreferences,
     MFASettings,
     Notification,
@@ -161,7 +162,7 @@ class DriverCartApiTests(APITestCase):
         self.client.force_authenticate(None)
         self.assertIn(self.client.get(self.cart_url).status_code, (401, 403))
 
-    def test_view_as_can_read_but_not_change_the_cart(self):
+    def test_view_as_can_change_the_cart_and_each_change_is_audited(self):
         CartItem.objects.create(driver=self.driver, product=self.mug)
         client = APIClient()
         client.force_login(self.admin)
@@ -171,11 +172,27 @@ class DriverCartApiTests(APITestCase):
         session[IMPERSONATION_ROLE_KEY] = 'driver'
         session.save()
         self.assertEqual(client.get(self.cart_url).data['item_count'], 1)
+
         response = client.post(self.items_url, {'product_id': self.jacket.pk}, format='json')
-        self.assertEqual(response.status_code, 403)
-        self.assertEqual(client.delete(self.item_url(self.mug.pk)).status_code, 403)
-        self.assertEqual(client.delete(self.cart_url).status_code, 403)
-        self.assertEqual(CartItem.objects.filter(driver=self.driver).count(), 1)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(client.delete(self.item_url(self.mug.pk)).status_code, 200)
+        self.assertEqual(client.delete(self.cart_url).status_code, 200)
+
+        self.assertFalse(CartItem.objects.filter(driver=self.driver).exists())
+        events = AdminImpersonationEvent.objects.filter(action='action').order_by('created_at')
+        self.assertEqual(
+            [event.reason for event in events],
+            [
+                f'POST {self.items_url}',
+                f'DELETE {self.item_url(self.mug.pk)}',
+                f'DELETE {self.cart_url}',
+            ],
+        )
+        self.assertTrue(
+            all(e.admin == self.admin and e.target == self.driver_user for e in events)
+        )
+        # Reads are not recorded.
+        self.assertEqual(events.count(), 3)
 
     def test_clear_cart_removes_every_item(self):
         self.add(self.mug)
@@ -594,7 +611,7 @@ class CartCheckoutApiTests(APITestCase):
         self.assertEqual(self.balance(), 4750)
         self.assertTrue(Notification.objects.filter(user=self.driver_user).exists())
 
-    def test_view_as_cannot_check_out_or_cancel(self):
+    def test_view_as_can_check_out_for_the_driver_and_it_is_audited(self):
         self.fill(self.mug)
         client = APIClient()
         client.force_login(self.admin)
@@ -603,10 +620,16 @@ class CartCheckoutApiTests(APITestCase):
         session[IMPERSONATION_STARTED_KEY] = timezone.now().isoformat()
         session[IMPERSONATION_ROLE_KEY] = 'driver'
         session.save()
-        self.assertEqual(self.checkout(client).status_code, 403)
-        cancel_url = reverse('catalog:checkout-cancel', args=[uuid4()])
-        self.assertEqual(client.post(cancel_url, {}, format='json').status_code, 403)
-        self.assertEqual(self.balance(), 6000)
+
+        response = self.checkout(client)
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertLess(self.balance(), 6000)
+        self.assertTrue(
+            AdminImpersonationEvent.objects.filter(
+                admin=self.admin, target=self.driver_user, action='action', reason=f'POST {self.url}'
+            ).exists()
+        )
 
     def test_sponsors_cannot_check_out(self):
         self.client.force_authenticate(self.sponsor)

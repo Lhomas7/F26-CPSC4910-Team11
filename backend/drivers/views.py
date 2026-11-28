@@ -106,6 +106,30 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
     def get_serializer_context(self):
         return {**super().get_serializer_context(), 'sponsor': self.request.user.sponsor_account.company}
 
+    @action(detail=True, methods=['get'], url_path='points-timeline')
+    def points_timeline(self, request, pk=None):
+        """The driver's balance with this sponsor after each change, oldest first.
+
+        Undone changes are left out, matching the balance shown elsewhere, so
+        the last point always equals the driver's current balance.
+        """
+        driver = self.get_object()
+        changes = (
+            PointTransaction.objects.filter(
+                driver=driver, sponsor_id=request.user.sponsor_account.company_id
+            )
+            .order_by('changed_at', 'id')
+            .values_list('changed_at', 'point_change')
+        )
+        balance = 0
+        points = []
+        for changed_at, point_change in changes:
+            balance += point_change
+            points.append(
+                {'changed_at': changed_at, 'point_change': point_change, 'balance': balance}
+            )
+        return Response({'points': points, 'balance': balance})
+
     @action(detail=True, methods=['post'], url_path='points')
     def points(self, request, pk=None):
         request_serializer = PointAdjustmentRequestSerializer(data=request.data)
@@ -142,8 +166,6 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=['patch'])
     def profile(self, request, pk=None):
         """Change a driver's name or phone, or this organization's own details about them."""
-        if getattr(request, 'impersonation_active', False):
-            raise PermissionDenied("Stop viewing as this user before changing a driver's details.")
         driver = self.get_object()
         serializer = SponsorDriverProfileSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -179,8 +201,6 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
                 ).data
             )
 
-        if getattr(request, 'impersonation_active', False):
-            raise PermissionDenied('Stop viewing as this user before writing notes.')
         serializer = DriverNoteSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
         serializer.save(
@@ -193,8 +213,6 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=['delete'], url_path=r'notes/(?P<note_id>\d+)')
     def delete_note(self, request, pk=None, note_id=None):
         """Delete a note. Only its author can, so colleagues' context is never lost."""
-        if getattr(request, 'impersonation_active', False):
-            raise PermissionDenied('Stop viewing as this user before deleting notes.')
         note = self._notes(self.get_object()).filter(pk=note_id).first()
         if note is None:
             return Response({'detail': 'That note was not found.'}, status=status.HTTP_404_NOT_FOUND)
@@ -217,8 +235,6 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
             ).first()
             return Response(SponsorDriverAlertSerializer(alert or SponsorDriverAlert()).data)
 
-        if getattr(request, 'impersonation_active', False):
-            raise PermissionDenied('Stop viewing as this user before changing their alerts.')
         alert, _ = SponsorDriverAlert.objects.get_or_create(
             sponsor_account=sponsor_account, driver=driver
         )
@@ -347,8 +363,6 @@ class PointUndoView(APIView):
     permission_classes = [IsAuthenticated, SponsorAccount, MFAEnrolled]
 
     def post(self, request, pk):
-        if getattr(request, 'impersonation_active', False):
-            raise PermissionDenied('Stop viewing as this user before undoing point changes.')
         try:
             balance = undo_point_adjustment(transaction_id=pk, changed_by_user=request.user)
         except PointAdjustmentError as error:
@@ -406,16 +420,20 @@ class DriverSponsorsView(APIView):
 class DriverSponsorApplyView(DriverSponsorsView):
     http_method_names = ['post', 'options']
 
+    # Allowed while viewing as a driver, so an administrator can walk through
+    # the application; the status change records the administrator as its actor.
     def post(self, request):
-        if getattr(request, 'impersonation_active', False):
-            raise PermissionDenied('Stop viewing as this user before applying to sponsors.')
         serializer = DriverSponsorApplySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
             apply_to_sponsors(
                 driver=request.user.driver_profile,
                 sponsors=serializer.validated_data['sponsor_ids'],
-                changed_by_user=request.user,
+                changed_by_user=(
+                    request.real_user
+                    if getattr(request, 'impersonation_active', False)
+                    else request.user
+                ),
             )
         except DriverMembershipError as error:
             return Response({error.field: error.message}, status=status.HTTP_400_BAD_REQUEST)
@@ -457,11 +475,6 @@ class SponsorBehaviorMixin:
         if self.request.method not in SAFE_METHODS:
             return [IsAuthenticated(), SponsorAccount(), MFAEnrolled()]
         return super().get_permissions()
-
-    def initial(self, request, *args, **kwargs):
-        super().initial(request, *args, **kwargs)
-        if request.method not in SAFE_METHODS and getattr(request, 'impersonation_active', False):
-            raise PermissionDenied('Stop viewing as this user before changing point behaviors.')
 
     def get_sponsor(self):
         user = self.request.user

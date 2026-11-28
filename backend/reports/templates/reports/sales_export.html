@@ -36,7 +36,7 @@
     </dl>
     <div class="table-region">
       <table>
-        <caption>Completed sales by group</caption>
+        <caption>{{ caption }}</caption>
         <thead><tr>
           {% for heading in headings %}<th scope="col"{% if forloop.counter0 >= label_count %} class="number"{% endif %}>{{ heading }}</th>{% endfor %}
         </tr></thead>

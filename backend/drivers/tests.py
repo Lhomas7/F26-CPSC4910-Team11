@@ -10,6 +10,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from accounts.models import (
+    AdminImpersonationEvent,
     DriverNotificationPreferences,
     Notification,
     SponsorAccount,
@@ -502,6 +503,128 @@ class PointAdjustmentAPITests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['point_balance'], 65)
+
+
+class SponsorPointLimitTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        PointAdjustmentAPITests.setUpTestData.__func__(cls)
+        cls.company.min_points_per_transaction = 10
+        cls.company.max_points_per_transaction = 200
+        cls.company.save()
+
+    def post(self, point_change):
+        self.client.force_authenticate(self.sponsor_user)
+        return self.client.post(
+            reverse('driver-points', kwargs={'pk': self.driver.pk}),
+            {'point_change': point_change, 'reason': 'Within limits check'},
+            format='json',
+        )
+
+    def test_awards_and_deductions_must_stay_within_the_sponsor_limits(self):
+        self.assertEqual(self.post(200).status_code, status.HTTP_201_CREATED)
+        self.assertEqual(self.post(-10).status_code, status.HTTP_201_CREATED)
+        for value in (9, 201, -5, -201):
+            with self.subTest(value=value):
+                response = self.post(value)
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn('point_change', response.data)
+        self.assertEqual(self.driver.point_balance_for(self.company.pk), 190)
+
+    def test_service_reports_which_limit_was_broken(self):
+        for value, code in ((5, 'amount_below_minimum'), (500, 'amount_above_maximum')):
+            with self.subTest(value=value), self.assertRaises(PointAdjustmentError) as caught:
+                adjust_driver_points(
+                    driver=self.driver,
+                    changed_by_user=self.sponsor_user,
+                    point_change=value,
+                    reason='Limit check',
+                )
+            self.assertEqual(caught.exception.code, code)
+
+    def test_other_sponsors_limits_do_not_apply(self):
+        sponsor = get_user_model().objects.create_user(username='other.limits')
+        SponsorAccount.objects.create(user=sponsor, company=self.other_company)
+        result = adjust_driver_points(
+            driver=self.other_driver,
+            changed_by_user=sponsor,
+            point_change=5000,
+            reason='No limits here',
+        )
+        self.assertEqual(result.balance, 5000)
+
+    def test_driver_detail_exposes_the_limits(self):
+        self.client.force_authenticate(self.sponsor_user)
+        response = self.client.get(reverse('driver-detail', kwargs={'pk': self.driver.pk}))
+        self.assertEqual(response.data['point_limits'], {'min': 10, 'max': 200})
+
+    def test_behaviors_must_fit_the_limits(self):
+        self.client.force_authenticate(self.sponsor_user)
+        url = reverse('point-behaviors')
+        too_big = self.client.post(
+            url, {'kind': 'good', 'description': 'Huge bonus', 'point_value': 500}, format='json'
+        )
+        fits = self.client.post(
+            url, {'kind': 'good', 'description': 'Safe week', 'point_value': 50}, format='json'
+        )
+        self.assertEqual(too_big.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('point_value', too_big.data)
+        self.assertEqual(fits.status_code, status.HTTP_201_CREATED)
+
+
+class PointTimelineAPITests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        PointAdjustmentAPITests.setUpTestData.__func__(cls)
+
+    def timeline(self, user=None, driver=None):
+        self.client.force_authenticate(user or self.sponsor_user)
+        return self.client.get(
+            reverse('driver-points-timeline', kwargs={'pk': (driver or self.driver).pk})
+        )
+
+    def record(self, amount, sponsor=None):
+        return PointTransaction.objects.create(
+            driver=self.driver,
+            sponsor=sponsor or self.company,
+            changed_by_user=self.sponsor_user,
+            point_change=amount,
+            reason='Timeline entry',
+        )
+
+    def test_returns_running_balance_oldest_first(self):
+        self.record(100)
+        self.record(-30)
+        self.record(50)
+
+        response = self.timeline()
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual([p['balance'] for p in response.data['points']], [100, 70, 120])
+        self.assertEqual([p['point_change'] for p in response.data['points']], [100, -30, 50])
+        self.assertEqual(response.data['balance'], 120)
+
+    def test_excludes_other_sponsors_and_undone_changes(self):
+        add_membership(self.driver, self.other_company)
+        self.record(40)
+        self.record(999, sponsor=self.other_company)
+        undone = self.record(25)
+        PointTransaction.all_objects.filter(pk=undone.pk).update(
+            undone_at=undone.changed_at, undone_by_user=self.sponsor_user
+        )
+
+        response = self.timeline()
+
+        self.assertEqual([p['balance'] for p in response.data['points']], [40])
+
+    def test_empty_history_and_scoping(self):
+        self.assertEqual(self.timeline().data, {'points': [], 'balance': 0})
+        self.assertEqual(
+            self.timeline(driver=self.other_driver).status_code, status.HTTP_404_NOT_FOUND
+        )
+        self.assertEqual(
+            self.timeline(user=self.driver_user).status_code, status.HTTP_403_FORBIDDEN
+        )
 
 
 class DriverViewSetMFAGateTests(APITestCase):
@@ -1670,7 +1793,7 @@ class SponsorDriverProfileTests(RoleScopedDriverTestData):
         self.approved.refresh_from_db()
         self.assertEqual(self.approved.name, 'Avery Approved')
 
-    def test_admin_viewing_as_the_sponsor_cannot_edit(self):
+    def test_admin_viewing_as_the_sponsor_can_edit(self):
         self.client.force_login(self.admin_user)
         started = self.client.post(
             reverse('accounts:admin-impersonation-start', args=[self.sponsor_user.pk])
@@ -1678,10 +1801,15 @@ class SponsorDriverProfileTests(RoleScopedDriverTestData):
         self.assertEqual(started.status_code, status.HTTP_200_OK)
 
         response = self.client.patch(
-            self.url(self.approved), {'name': 'X'}, content_type='application/json'
+            self.url(self.approved), {'name': 'Renamed Driver'}, content_type='application/json'
         )
 
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertTrue(
+            AdminImpersonationEvent.objects.filter(
+                admin=self.admin_user, target=self.sponsor_user, action='action'
+            ).exists()
+        )
 
 
 class PointUndoTests(RoleScopedDriverTestData):
@@ -1802,7 +1930,7 @@ class PointUndoTests(RoleScopedDriverTestData):
         outsider_entry.refresh_from_db()
         self.assertIsNone(outsider_entry.undone_at)
 
-    def test_drivers_admins_and_view_as_cannot_undo(self):
+    def test_drivers_and_admins_cannot_undo_but_view_as_can(self):
         deduction = self.entry(-10)
         for user in (self.approved.user, self.admin_user):
             with self.subTest(user=user.username):
@@ -1813,8 +1941,9 @@ class PointUndoTests(RoleScopedDriverTestData):
         self.client.post(
             reverse('accounts:admin-impersonation-start', args=[self.sponsor_user.pk])
         )
-        self.assertEqual(self.undo(deduction).status_code, status.HTTP_403_FORBIDDEN)
-        self.assertIsNone(self.entry(-10).undone_at)
+        self.assertEqual(self.undo(deduction).status_code, status.HTTP_200_OK)
+        undone = PointTransaction.all_objects.get(pk=deduction.pk)
+        self.assertIsNotNone(undone.undone_at)
 
     def test_a_driver_with_undone_history_is_still_protected_from_deletion(self):
         self.client.force_authenticate(self.sponsor_user)
@@ -1926,7 +2055,7 @@ class DriverNoteTests(RoleScopedDriverTestData):
 
         self.assertEqual(notes[0]['author_name'], 'Former sponsor user')
 
-    def test_admin_viewing_as_the_sponsor_can_read_but_not_write(self):
+    def test_admin_viewing_as_the_sponsor_can_write_notes_as_the_sponsor(self):
         self.write('Existing')
         self.client.force_authenticate(None)
         self.client.force_login(self.admin_user)
@@ -1938,5 +2067,10 @@ class DriverNoteTests(RoleScopedDriverTestData):
         response = self.client.post(
             self.url(), {'body': 'From admin'}, content_type='application/json'
         )
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
-        self.assertEqual(DriverNote.objects.count(), 1)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(DriverNote.objects.count(), 2)
+        self.assertTrue(
+            AdminImpersonationEvent.objects.filter(
+                admin=self.admin_user, target=self.sponsor_user, action='action'
+            ).exists()
+        )

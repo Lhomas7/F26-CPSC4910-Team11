@@ -66,9 +66,11 @@ def complete_login(request, user):
     success is recorded so the failures that preceded it are still counted.
     """
     reason = device_check_reason(request, user)
+    # login() overwrites last_login, so keep the previous visit first.
+    previous_sign_in = user.last_login
     login(request, user)
     record_login_attempt(user.get_username(), successful=True, user=user)
-    stamp_sign_in(request.session)
+    stamp_sign_in(request.session, previous_sign_in)
     if reason:
         request.session[DEVICE_CHECK_KEY] = reason
     else:
@@ -404,8 +406,8 @@ class PasswordResetConfirmView(AnonymousAPIView):
         user = user_from_uid(uid) if isinstance(uid, str) else None
         if (
             user is None
-            # Administrators reset through the separate, stricter admin flow
-            # (services/admin_password_reset.py); a link for one is never honored here.
+            # Administrators never reset by email: their passwords change only
+            # inside the signed-in app, so a link for one is never honored here.
             or user.is_staff
             or user.is_superuser
             or not isinstance(token, str)

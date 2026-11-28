@@ -299,24 +299,16 @@ SUSPICIOUS_FAILURE_WINDOW_MINUTES = 15
 LOGIN_MAX_FAILED_ATTEMPTS = int(os.environ.get('LOGIN_MAX_FAILED_ATTEMPTS', 5))
 LOGIN_LOCKOUT_MINUTES = int(os.environ.get('LOGIN_LOCKOUT_MINUTES', 15))
 
-# Administrator password reset (accounts.services.admin_password_reset). Another
-# administrator starts it; the emailed link is shorter-lived than an ordinary
-# reset link (it can never outlive PASSWORD_RESET_TIMEOUT) and finishing the
-# reset also requires the target's authenticator or backup code.
-ADMIN_PASSWORD_RESET_TIMEOUT = min(
-    int(os.environ.get('ADMIN_PASSWORD_RESET_TIMEOUT_SECONDS', 900)), PASSWORD_RESET_TIMEOUT
-)
-# Minimum seconds between reset links for the same administrator.
-ADMIN_PASSWORD_RESET_COOLDOWN = int(os.environ.get('ADMIN_PASSWORD_RESET_COOLDOWN_SECONDS', 300))
-
 # Server-enforced session limits, in seconds (accounts.middleware.
 # SessionTimeoutMiddleware). "idle" signs the user out after that long without a
 # request; "absolute" caps a session's total length however active it is. Admins
-# hold privileged access, and shared-device sessions (the user answered "No" to
-# the device question) may be left open for the next person. Other sessions keep
+# hold privileged access, sponsors manage drivers' points and personal details,
+# and shared-device sessions (the user answered "No" to the device question) may
+# be left open for the next person. Driver sessions on a trusted device keep
 # Django's default lifetime.
 SESSION_TIMEOUTS = {
     'admin': {'idle': 15 * 60, 'absolute': 8 * 60 * 60},
+    'sponsor': {'idle': 30 * 60, 'absolute': None},
     'shared_device': {'idle': 15 * 60, 'absolute': None},
 }
 

@@ -76,6 +76,18 @@ def end_impersonation(request, reason, action='invalidate', target=None):
     }
 
 
+def record_view_as_action(request):
+    """Audit one successful change an administrator made while viewing as a user."""
+    AdminImpersonationEvent.objects.create(
+        admin=request.real_user,
+        target=request.user,
+        target_role=request.session.get(IMPERSONATION_ROLE_KEY) or get_account_type(request.user),
+        action='action',
+        reason=f'{request.method} {request.path}'[:64],
+        ip_address=client_ip(request),
+    )
+
+
 def impersonation_details(request, target, admin=None):
     """Return the visible metadata React uses for its persistent warning banner."""
     admin = admin or getattr(request, 'real_user', None)
@@ -155,6 +167,7 @@ class AdminImpersonationMiddleware:
 
     def __call__(self, request):
         request.real_user = request.user
+        audit_write = False
         target_id = request.session.get(IMPERSONATION_TARGET_KEY)
         if target_id and not request.real_user.is_authenticated:
             end_impersonation(request, 'view_as_admin_session_ended')
@@ -213,6 +226,14 @@ class AdminImpersonationMiddleware:
                         },
                         status=403,
                     )
+                # Anything else the administrator changes as this user is
+                # allowed, and recorded against the administrator below.
+                audit_write = (
+                    request.method not in ('GET', 'HEAD', 'OPTIONS')
+                    and request.path.startswith('/api/')
+                    # Stopping and signing out record their own events.
+                    and request.path not in (self.stop_path, '/api/logout/')
+                )
 
         # Do not execute a stale target request with the administrator's identity.
         # Keep this guard until the client acknowledges the administrator return;
@@ -230,4 +251,7 @@ class AdminImpersonationMiddleware:
             )
         ):
             return JsonResponse(ended, status=409)
-        return self.get_response(request)
+        response = self.get_response(request)
+        if audit_write and response.status_code < 400 and request.user.is_authenticated:
+            record_view_as_action(request)
+        return response

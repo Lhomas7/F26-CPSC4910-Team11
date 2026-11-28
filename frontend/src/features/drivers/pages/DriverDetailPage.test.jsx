@@ -66,9 +66,29 @@ beforeEach(() => {
   api.getDriver.mockResolvedValue(driver);
   api.getPointHistory.mockResolvedValue(history);
   api.getDriverNotes.mockResolvedValue([]);
+  api.getPointTimeline.mockResolvedValue(timeline);
 });
 
 afterEach(() => jest.clearAllMocks());
+
+const timeline = {
+  points: [
+    { changed_at: '2026-10-04T14:00:00Z', point_change: 150, balance: 150 },
+    { changed_at: '2026-10-05T14:00:00Z', point_change: -25, balance: 125 },
+  ],
+  balance: 125,
+};
+
+test('charts the balance over time with an accessible summary and table', async () => {
+  renderDetail();
+
+  const chart = await screen.findByRole('img', { name: /point balance over 2 changes/i });
+  expect(chart).toHaveAccessibleName(/Current balance 125 points; highest 150 points/);
+  expect(
+    screen.getByRole('table', { name: 'Point balance after each change' }),
+  ).toBeInTheDocument();
+  expect(api.getPointTimeline).toHaveBeenCalledWith('7');
+});
 
 test('shows sponsor controls, the current balance and the point history', async () => {
   renderDetail();
@@ -290,6 +310,8 @@ test('undoes a deduction after confirming and refreshes the balance and history'
   expect(api.undoPointChange).toHaveBeenCalledWith(2);
   expect(screen.getByLabelText('Current balance: 135 points')).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByText('Late log')).not.toBeInTheDocument());
+  // The balance chart is refreshed along with the history.
+  expect(api.getPointTimeline).toHaveBeenCalledTimes(2);
 });
 
 test('shows why an award could not be undone', async () => {

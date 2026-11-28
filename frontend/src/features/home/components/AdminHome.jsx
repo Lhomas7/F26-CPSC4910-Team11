@@ -34,6 +34,18 @@ export default function AdminHome({ user }) {
     <div className="home-dashboard">
       <WelcomeHeader user={user} />
 
+      <QuickActions>
+        <Link className="button button-large button-primary" to="/users">
+          Manage users
+        </Link>
+        <Link className="button button-large" to="/users/new">
+          Add user
+        </Link>
+        <Link className="button button-large" to="/about">
+          Edit About
+        </Link>
+      </QuickActions>
+
       {accountsRequest.status === 'loading' && !accounts ? (
         <DashboardSkeleton count={4} type="stats" />
       ) : accountsRequest.error && !accounts ? (
@@ -116,18 +128,6 @@ export default function AdminHome({ user }) {
           )}
         </DashboardCard>
       )}
-
-      <QuickActions>
-        <Link className="button button-large button-primary" to="/users">
-          Manage users
-        </Link>
-        <Link className="button button-large" to="/users/new">
-          Add user
-        </Link>
-        <Link className="button button-large" to="/about">
-          Edit About
-        </Link>
-      </QuickActions>
     </div>
   );
 }

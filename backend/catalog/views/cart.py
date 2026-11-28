@@ -59,10 +59,6 @@ class DriverCartView(APIView):
             response.data['code'] = exc.default_code
         return response
 
-    def check_not_viewing_as(self, request):
-        if getattr(request, 'impersonation_active', False):
-            raise PermissionDenied('Stop viewing as this user before changing their cart.')
-
 
 @method_decorator(never_cache, name='dispatch')
 class CartView(DriverCartView):
@@ -70,7 +66,6 @@ class CartView(DriverCartView):
         return _cart_response(request)
 
     def delete(self, request):
-        self.check_not_viewing_as(request)
         empty_cart(user=request.user, session=request.session)
         return _cart_response(request)
 
@@ -78,7 +73,6 @@ class CartView(DriverCartView):
 @method_decorator(never_cache, name='dispatch')
 class CartItemsView(DriverCartView):
     def post(self, request):
-        self.check_not_viewing_as(request)
         serializer = CartAddSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         _, created = add_to_cart(
@@ -95,7 +89,6 @@ class CartItemsView(DriverCartView):
 @method_decorator(never_cache, name='dispatch')
 class CartItemView(DriverCartView):
     def delete(self, request, product_id):
-        self.check_not_viewing_as(request)
         remove_from_cart(user=request.user, product_id=product_id, session=request.session)
         return _cart_response(request)
 
@@ -103,7 +96,6 @@ class CartItemView(DriverCartView):
 @method_decorator(never_cache, name='dispatch')
 class CartCheckoutView(DriverCartView):
     def post(self, request):
-        self.check_not_viewing_as(request)
         serializer = CartCheckoutSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
@@ -140,7 +132,6 @@ def _receipt_data(purchase):
 @method_decorator(never_cache, name='dispatch')
 class CartReviewView(DriverCartView):
     def post(self, request):
-        self.check_not_viewing_as(request)
         if request.data:
             raise ValidationError({'detail': 'Review accepts an empty body.'}, code='invalid_request')
         cart, token = review_cart(user=request.user, session=request.session)
@@ -166,7 +157,6 @@ class RedemptionLookupView(DriverCartView):
 @method_decorator(never_cache, name='dispatch')
 class CheckoutCancellationView(DriverCartView):
     def post(self, request, key):
-        self.check_not_viewing_as(request)
         if not request.user.is_active:
             raise PermissionDenied('An active account is required.')
         if request.data:

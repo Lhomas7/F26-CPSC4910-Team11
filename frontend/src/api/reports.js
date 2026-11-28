@@ -15,23 +15,27 @@ export function getSalesReportOptions(sponsorId = 'all') {
   return request(`/reports/sales/options/${query ? `?${query}` : ''}`).then(readJson);
 }
 
-export function getSalesReport({ groupBy, sponsorId = 'all', driverId = 'all', page = 1 }) {
-  const query = queryString({
+/** The query filters shared by the on-screen report and its export. */
+function scopeParams({ groupBy, sponsorId, driverId, view, startDate, endDate }) {
+  return {
     group_by: groupBy,
     sponsor_id: sponsorId,
     driver_id: driverId,
-    page,
-  });
+    // Summary is the server default, so it is left out of the query.
+    view: view === 'detail' ? view : undefined,
+    start_date: startDate,
+    end_date: endDate,
+  };
+}
+
+export function getSalesReport({ sponsorId = 'all', driverId = 'all', page = 1, ...scope }) {
+  const query = queryString({ ...scopeParams({ sponsorId, driverId, ...scope }), page });
   return request(`/reports/sales/?${query}`).then(readJson);
 }
 
-export async function downloadSalesReport({ groupBy, sponsorId, driverId }, format, signal) {
-  const query = queryString({
-    group_by: groupBy,
-    sponsor_id: sponsorId,
-    driver_id: driverId,
-    file_format: format,
-  });
+export async function downloadSalesReport(scope, format, signal) {
+  const { groupBy } = scope;
+  const query = queryString({ ...scopeParams(scope), file_format: format });
   const response = await request(`/reports/sales/export/?${query}`, { signal });
   if (!response.ok) await readJson(response);
   const disposition = response.headers.get('Content-Disposition');
@@ -39,4 +43,23 @@ export async function downloadSalesReport({ groupBy, sponsorId, driverId }, form
   const fallback =
     format === 'csv-utf8' ? `sales-by-${groupBy}-utf8.csv` : `sales-by-${groupBy}.${format}`;
   return { blob: await response.blob(), filename: filename || fallback };
+}
+
+export function getInvoice({ sponsorId, startDate, endDate }) {
+  const query = queryString({ sponsor_id: sponsorId, start_date: startDate, end_date: endDate });
+  return request(`/reports/invoices/?${query}`).then(readJson);
+}
+
+export async function downloadInvoice({ sponsorId, startDate, endDate }, format) {
+  const query = queryString({
+    sponsor_id: sponsorId,
+    start_date: startDate,
+    end_date: endDate,
+    file_format: format,
+  });
+  const response = await request(`/reports/invoices/export/?${query}`);
+  if (!response.ok) await readJson(response);
+  const disposition = response.headers.get('Content-Disposition');
+  const filename = disposition?.match(/filename="([a-z0-9-]+\.(?:csv|pdf|html))"/i)?.[1];
+  return { blob: await response.blob(), filename: filename || `invoice.${format}` };
 }

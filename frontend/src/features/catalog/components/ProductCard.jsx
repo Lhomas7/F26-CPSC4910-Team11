@@ -34,6 +34,7 @@ export default function ProductCard({
         >
           {product.is_available ? 'Available' : 'Unavailable'}
         </span>
+        {product.is_featured && <span className="badge catalog-featured-badge">Featured</span>}
         <ProductPricing
           priceUsd={product.price_usd}
           viewer={viewer}

@@ -2,7 +2,6 @@ import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import * as api from 'api';
-import { useAuth } from 'auth/AuthContext';
 import useApiRequest from 'hooks/useApiRequest';
 
 const SUBSCRIPTION_FIELDS = [
@@ -31,18 +30,15 @@ const ALWAYS_ON_LABELS = {
 
 /** The sponsor's own alerts about this driver, and the driver's alert settings. */
 export default function DriverAlertsPanel({ driverId, driverName }) {
-  const { user } = useAuth();
-  const viewingAs = Boolean(user?.impersonation?.active);
-
   return (
     <>
-      <SponsorAlertChoices driverId={driverId} driverName={driverName} viewingAs={viewingAs} />
+      <SponsorAlertChoices driverId={driverId} driverName={driverName} />
       <DriverAlertSettings driverId={driverId} driverName={driverName} />
     </>
   );
 }
 
-function SponsorAlertChoices({ driverId, driverName, viewingAs }) {
+function SponsorAlertChoices({ driverId, driverName }) {
   const [busy, setBusy] = useState(false);
   const [saveMessage, setSaveMessage] = useState(null);
   const { data, setData, error } = useApiRequest(
@@ -82,7 +78,7 @@ function SponsorAlertChoices({ driverId, driverName, viewingAs }) {
               type="checkbox"
               checked={Boolean(data?.[field])}
               onChange={toggle(field)}
-              disabled={busy || !data || viewingAs}
+              disabled={busy || !data}
             />
             {label(driverName)}
           </label>

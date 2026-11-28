@@ -93,11 +93,11 @@ test('deletes the author’s note after confirming', async () => {
   expect(screen.queryByText('Prefers early routes.')).not.toBeInTheDocument();
 });
 
-test('an admin viewing as the sponsor can read notes but not write or delete', async () => {
+test('an admin viewing as the sponsor can write notes like the sponsor', async () => {
   useAuth.mockReturnValue({ user: { account_type: 'sponsor', impersonation: { active: true } } });
   render(<DriverNotesPanel driverId={7} driverName="Jamie Rivera" />);
 
   await screen.findByRole('list', { name: 'Notes about Jamie Rivera' });
-  expect(screen.queryByLabelText('Add a note')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Add a note')).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Save note' })).toBeEnabled();
 });

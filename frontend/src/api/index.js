@@ -10,3 +10,4 @@ export * from './catalog';
 export * from './notifications';
 export * from './organization';
 export * from './reports';
+export * from './purchases';

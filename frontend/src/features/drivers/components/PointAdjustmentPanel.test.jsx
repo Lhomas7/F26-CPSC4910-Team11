@@ -23,7 +23,12 @@ test('awards points with a normalized required reason', async () => {
   fireEvent.change(screen.getByLabelText('Reason'), {
     target: { value: '  Excellent   safety record  ' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Award points' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Review award' }));
+  expect(screen.getByRole('alertdialog')).toHaveTextContent(
+    'Award 100 points to Jamie Rivera? Their balance will go from 25 to 125 points.',
+  );
+  expect(api.adjustDriverPoints).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm award' }));
 
   await waitFor(() =>
     expect(api.adjustDriverPoints).toHaveBeenCalledWith(7, 100, 'Excellent safety record'),
@@ -44,7 +49,7 @@ test('requires an amount and reason before submitting', () => {
     />,
   );
 
-  fireEvent.click(screen.getByRole('button', { name: 'Award points' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Review award' }));
 
   expect(screen.getByText('Enter a whole number greater than zero.')).toBeInTheDocument();
   expect(screen.getByText('Enter a reason for this adjustment.')).toBeInTheDocument();
@@ -116,9 +121,56 @@ test('shows field feedback returned by the server', async () => {
   );
   fireEvent.change(screen.getByLabelText('Points'), { target: { value: '10' } });
   fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Adjustment' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Award points' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Review award' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm award' }));
 
   expect(
     await screen.findByText('This deduction exceeds the current balance.'),
   ).toBeInTheDocument();
+});
+
+test("holds an award inside the organization's per-transaction limits", () => {
+  render(
+    <PointAdjustmentPanel
+      driverId={7}
+      driverName="Jamie Rivera"
+      balance={25}
+      limits={{ min: 10, max: 200 }}
+      onAdjusted={jest.fn()}
+    />,
+  );
+  expect(screen.getByText('Enter a whole number from 10 to 200.')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Adjustment' } });
+
+  fireEvent.change(screen.getByLabelText('Points'), { target: { value: '5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Review award' }));
+  expect(
+    screen.getByText('Your organization requires at least 10 points per change.'),
+  ).toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText('Points'), { target: { value: '201' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Review award' }));
+  expect(screen.getByText('Enter 200 points or fewer.')).toBeInTheDocument();
+  expect(api.adjustDriverPoints).not.toHaveBeenCalled();
+});
+
+test('going back from the review step saves nothing and keeps the entry', () => {
+  render(
+    <PointAdjustmentPanel
+      driverId={7}
+      driverName="Jamie Rivera"
+      balance={25}
+      onAdjusted={jest.fn()}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText('Points'), { target: { value: '15' } });
+  fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Safe week' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Review award' }));
+
+  expect(screen.getByRole('alertdialog')).toHaveFocus();
+  fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
+
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Points')).toHaveValue('15');
+  expect(api.adjustDriverPoints).not.toHaveBeenCalled();
 });

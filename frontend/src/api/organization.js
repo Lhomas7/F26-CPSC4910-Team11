@@ -45,3 +45,14 @@ export function updatePricing(pointsPerDollar) {
     body: { points_per_dollar: pointsPerDollar },
   }).then(readJson);
 }
+
+/** The signed-in sponsor's bounds on one point change; null means no limit. */
+export function getPointLimits() {
+  return request('/sponsor/organization/point-limits/').then(readJson);
+}
+
+export function updatePointLimits(limits) {
+  return request('/sponsor/organization/point-limits/', { method: 'PATCH', body: limits }).then(
+    readJson,
+  );
+}

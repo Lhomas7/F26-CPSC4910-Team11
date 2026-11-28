@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { downloadSalesReport } from 'api';
 import Modal from 'components/feedback/Modal';
+import { saveFile } from '../utils/format';
 
 const formats = [
   ['csv', 'CSV (Excel-compatible)'],
@@ -10,20 +11,6 @@ const formats = [
   ['pdf', 'PDF'],
   ['html', 'HTML'],
 ];
-
-function saveFile(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.append(link);
-  try {
-    link.click();
-  } finally {
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-}
 
 export default function SalesReportExport({ scope, scopeText, onAccessDenied }) {
   const [open, setOpen] = useState(false);

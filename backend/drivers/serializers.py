@@ -6,8 +6,8 @@ from rest_framework import serializers
 
 from accounts.input_cleaning import HumanTextField
 from accounts.models import SponsorDriverAlert
-from accounts.serializers.sponsor_organization import normalize_contact_phone
 from accounts.serializers.registration import SponsorIdsField
+from accounts.serializers.sponsor_organization import normalize_contact_phone
 
 from .models import (
     Driver,
@@ -39,6 +39,9 @@ class DriverSerializer(serializers.ModelSerializer):
     employee_id = serializers.CharField(source='membership_employee_id', read_only=True)
     vehicle = serializers.CharField(source='membership_vehicle', read_only=True)
     hire_date = serializers.DateField(source='membership_hire_date', read_only=True)
+    # The organization's per-transaction bounds, so the adjustment form can
+    # check an amount before sending it.
+    point_limits = serializers.SerializerMethodField()
 
     class Meta:
         model = Driver
@@ -56,8 +59,16 @@ class DriverSerializer(serializers.ModelSerializer):
             'employee_id',
             'vehicle',
             'hire_date',
+            'point_limits',
         ]
         read_only_fields = fields
+
+    def get_point_limits(self, driver):
+        sponsor = self.context['sponsor']
+        return {
+            'min': sponsor.min_points_per_transaction,
+            'max': sponsor.max_points_per_transaction,
+        }
 
     def get_sponsor(self, driver):
         return self.context['sponsor'].pk
@@ -263,6 +274,20 @@ class SponsorBehaviorSerializer(serializers.ModelSerializer):
                 f'Behaviors must be {limit} characters or fewer.', code='description_too_long'
             )
         return description
+
+    def validate_point_value(self, value):
+        sponsor = self.context['sponsor']
+        minimum = sponsor.min_points_per_transaction
+        maximum = sponsor.max_points_per_transaction
+        if minimum is not None and value < minimum:
+            raise serializers.ValidationError(
+                f'Your organization requires each point change to be at least {minimum:,} points.'
+            )
+        if maximum is not None and value > maximum:
+            raise serializers.ValidationError(
+                f'Your organization limits each point change to {maximum:,} points.'
+            )
+        return value
 
     def validate(self, attrs):
         sponsor = self.context['sponsor']

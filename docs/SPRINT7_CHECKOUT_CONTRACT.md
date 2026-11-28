@@ -53,7 +53,8 @@ use the same key.
 `{"status": "completed", "purchase": ...}` if checkout already committed, or
 `{"status": "cancelled"}` after recording a cancellation for the Driver and key.
 The operation is idempotent and available to the owning active Driver after a
-sponsor change. View-As is read-only. Both operations lock the same Driver row,
+sponsor change. An administrator viewing as the Driver can use both, and each is
+audited (see ACCOUNT_SECURITY.md). Both operations lock the same Driver row,
 so a checkout that arrives after cancellation returns `409 checkout_cancelled`.
 
 ## Errors

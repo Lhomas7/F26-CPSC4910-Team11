@@ -226,3 +226,24 @@
     flex-direction: column;
   }
 }
+
+/* The sponsor's highlighted rewards, above the driver's full catalog. */
+.catalog-featured {
+  background: var(--surface-2);
+  border: 1px solid var(--warning-line);
+  border-radius: 0.75rem;
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+}
+
+.catalog-featured h2 {
+  font-size: 1.05rem;
+  margin: 0;
+}
+
+.catalog-featured header p {
+  color: var(--ink-2);
+  font-size: 0.85rem;
+  margin: 0.2rem 0 0;
+}

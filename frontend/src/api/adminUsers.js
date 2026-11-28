@@ -24,10 +24,11 @@ export function updateAdminAccount(userId, data) {
   return request(`/admin/admins/${userId}/`, { method: 'PATCH', body: data }).then(readJson);
 }
 
-export function requestAdminPasswordReset(userId, currentPassword) {
-  return request(`/admin/admins/${userId}/password-reset/`, {
+/** Set a new password for another account; the admin confirms with their own password. */
+export function setUserPassword(userId, { password, password_confirm, current_password }) {
+  return request(`/admin/users/${userId}/set-password/`, {
     method: 'POST',
-    body: { current_password: currentPassword },
+    body: { password, password_confirm, current_password },
   }).then(readJson);
 }
 

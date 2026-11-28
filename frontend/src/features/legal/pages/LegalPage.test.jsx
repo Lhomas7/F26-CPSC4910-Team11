@@ -29,3 +29,20 @@ test('renders the privacy notice with the current data-practice sections', () =>
   expect(screen.getByRole('heading', { name: '7. Security' })).toBeInTheDocument();
   expect(screen.getByText(/does not currently sell personal information/i)).toBeInTheDocument();
 });
+
+test('the privacy notice names the cookies and records the application keeps', () => {
+  renderLegalPage(<PrivacyPage />);
+
+  expect(screen.getByText('Effective date: November 28, 2026')).toBeInTheDocument();
+  expect(screen.getByText('Trusted-device cookie:')).toBeInTheDocument();
+  expect(screen.getByText('Browser storage:')).toBeInTheDocument();
+  expect(screen.getByText('Points and purchases:')).toBeInTheDocument();
+  expect(screen.getByText('Sponsor notes:')).toBeInTheDocument();
+  expect(screen.getByText(/does not ask for postal or shipping addresses/i)).toBeInTheDocument();
+});
+
+test('the terms keep their own effective date', () => {
+  renderLegalPage(<TermsPage />);
+
+  expect(screen.getByText('Effective date: October 2, 2026')).toBeInTheDocument();
+});

@@ -48,8 +48,7 @@ function Totals({ count, total, balance, sponsor }) {
   </div>;
 }
 
-function blockers(cart, viewingAs, changing) {
-  if (viewingAs) return 'You’re viewing as this driver, so the cart is read-only.';
+function blockers(cart, changing) {
   if (changing) return 'Wait for the cart update to finish.';
   if (!cart?.results.length) return 'Your cart is empty.';
   if (!validPoints(cart.total_points) || !validPoints(cart.point_balance) ||
@@ -63,7 +62,7 @@ function blockers(cart, viewingAs, changing) {
 export default function CartDrawer({ onClose }) {
   const state = useCart();
   const { cart, review, reviewStatus, reviewNotice, status, error, actionError, actionNotice, pendingAttempt,
-    checkingOut, checkoutPhase, lastPurchase, viewingAs, pendingIds, reload, beginReview,
+    checkingOut, checkoutPhase, lastPurchase, pendingIds, reload, beginReview,
     clearReview, checkout, checkPurchaseStatus, cancelPurchaseAttempt, canRetry, clearLastPurchase, remove, clear, clearing } = state;
   const heading = useRef(null);
   const [confirmingClear, setConfirmingClear] = useState(false);
@@ -85,10 +84,10 @@ export default function CartDrawer({ onClose }) {
         {canRetry && <button className="button button-primary" disabled={checkingOut} onClick={checkout}>
           {checkingOut && checkoutPhase === 'retrying' ? 'Retrying…' : 'Retry purchase'}
         </button>}
-        <button className="button" disabled={checkingOut || viewingAs} onClick={checkPurchaseStatus}>
+        <button className="button" disabled={checkingOut} onClick={checkPurchaseStatus}>
           {checkingOut && checkoutPhase === 'lookup' ? 'Checking…' : 'Check purchase status'}
         </button>
-        <button className="button" disabled={checkingOut || viewingAs} onClick={cancelPurchaseAttempt}>
+        <button className="button" disabled={checkingOut} onClick={cancelPurchaseAttempt}>
           {checkingOut && checkoutPhase === 'cancelling' ? 'Resolving…' : 'Cancel unfinished purchase'}
         </button>
       </div>
@@ -108,7 +107,7 @@ export default function CartDrawer({ onClose }) {
       {lastPurchase.points_spent > 0 && <Link to="/points" onClick={onClose}>See point history</Link>}
     </div>;
   } else if (reviewing) {
-    const blocked = blockers(review, viewingAs, pendingIds.size);
+    const blocked = blockers(review, pendingIds.size);
     body = <div className="cart-view">
       {reviewStatus === 'loading' ? <p role="status">Checking current prices and availability…</p> : review ? <>
         {reviewNotice && <p className="banner banner-warning" role="alert">{reviewNotice}</p>}
@@ -131,25 +130,24 @@ export default function CartDrawer({ onClose }) {
   } else if (!cart.results.length) {
     body = <div className="cart-drawer-state"><p>{cart.sponsor?.name ? `Your ${cart.sponsor.name} cart is empty.` : 'Your cart is empty.'}</p><p>Use Add to cart on a reward in the catalog to save it here.</p></div>;
   } else {
-    const blocked = blockers(cart, viewingAs, pendingIds.size || clearing);
+    const blocked = blockers(cart, pendingIds.size || clearing);
     const unavailable = cart.results.filter((item) => !item.product.is_available);
     // One at a time, so each response reflects every removal before it.
     const removeUnavailable = async () => { for (const { product } of unavailable) await remove(product.id); };
     body = <div className="cart-view">
       {unavailable.length > 0 && <div className="banner banner-warning cart-unavailable-notice" role="alert">
         <p>{unavailable.length === 1 ? '1 reward in your cart is' : `${unavailable.length} rewards in your cart are`} no longer available and can’t be purchased.</p>
-        {!viewingAs && <button className="button" disabled={pendingIds.size > 0 || clearing} onClick={removeUnavailable}>Remove unavailable items</button>}
+        <button className="button" disabled={pendingIds.size > 0 || clearing} onClick={removeUnavailable}>Remove unavailable items</button>
       </div>}
       <ul className="cart-items" aria-label="Rewards in your cart">{cart.results.map(({ product }) => <li className={`cart-item${product.is_available ? '' : ' cart-item-unavailable'}`} key={product.id}>
         <div className="cart-item-image"><ProductImage src={product.image_url} name={product.name} emptyText="" failedText="" /></div>
         <div className="cart-item-body"><strong className="cart-item-name">{product.name}</strong><span className="cart-item-cost">{points(product.point_cost)}</span>
           {!product.is_available && <span className="badge badge-dot badge-danger">Out of stock</span>}</div>
-        <button className="button button-danger-outline cart-item-remove" disabled={viewingAs || pendingIds.has(product.id)} aria-label={`Remove ${product.name} from cart`} onClick={() => remove(product.id)}>{pendingIds.has(product.id) ? 'Removing…' : 'Remove'}</button>
+        <button className="button button-danger-outline cart-item-remove" disabled={pendingIds.has(product.id)} aria-label={`Remove ${product.name} from cart`} onClick={() => remove(product.id)}>{pendingIds.has(product.id) ? 'Removing…' : 'Remove'}</button>
       </li>)}</ul>
       <Totals count={cart.item_count} total={cart.total_points} balance={cart.point_balance} sponsor={cart.sponsor} />
       {error && <p className="banner banner-warning" role="alert">Cart could not be refreshed. Previously loaded information is shown.</p>}
-      {viewingAs && <p className="banner">You’re viewing as this driver, so the cart is read-only.</p>}
-      {confirmingClear && !viewingAs ? <div className="cart-clear-confirm" role="alertdialog" aria-labelledby="cart-clear-title">
+      {confirmingClear ? <div className="cart-clear-confirm" role="alertdialog" aria-labelledby="cart-clear-title">
         <p id="cart-clear-title">{cart.item_count === 1 ? 'Remove the 1 item from your cart?' : `Remove all ${numbers.format(cart.item_count)} items from your cart?`}</p>
         <div className="cart-actions-row">
           <button className="button button-danger" onClick={() => { setConfirmingClear(false); clear(); }}>Clear cart</button>
@@ -157,9 +155,9 @@ export default function CartDrawer({ onClose }) {
         </div>
       </div> : <div className="cart-actions-row">
         <button className="button button-primary" disabled={Boolean(blocked) || status === 'loading' || Boolean(error)} onClick={beginReview}>Check out</button>
-        {!viewingAs && <button className="button button-danger-outline" disabled={clearing || pendingIds.size > 0} onClick={() => setConfirmingClear(true)}>{clearing ? 'Clearing…' : 'Clear cart'}</button>}
+        <button className="button button-danger-outline" disabled={clearing || pendingIds.size > 0} onClick={() => setConfirmingClear(true)}>{clearing ? 'Clearing…' : 'Clear cart'}</button>
       </div>}
-      {blocked && !viewingAs && !confirmingClear && <p className="cart-blocked-reason">{blocked}</p>}
+      {blocked && !confirmingClear && <p className="cart-blocked-reason">{blocked}</p>}
     </div>;
   }
 

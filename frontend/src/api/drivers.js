@@ -52,6 +52,11 @@ export function getPointHistory({ driver, limit } = {}) {
   return request(`/points/${query ? `?${query}` : ''}`).then(readJson);
 }
 
+/** A driver's balance with your organization after each change, oldest first. */
+export function getPointTimeline(driverId) {
+  return request(`/sponsor/drivers/${driverId}/points-timeline/`).then(readJson);
+}
+
 /** Undo one of your organization's point adjustments; it leaves history and the balance. */
 export function undoPointChange(transactionId) {
   return request(`/points/${transactionId}/undo/`, { method: 'POST' }).then(readJson);

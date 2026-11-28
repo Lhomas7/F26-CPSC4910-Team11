@@ -8,7 +8,7 @@ import { loadAttempt, newAttemptKey, removeAttempt, saveAttempt } from './pendin
 const CartContext = createContext(null);
 
 /** One effective Driver's cart and recoverable purchase attempt. */
-export function CartProvider({ viewingAs = false, ownerId = null, organization = '', scope = null, children }) {
+export function CartProvider({ ownerId = null, organization = '', scope = null, children }) {
   const [cart, setCart] = useState(null);
   const [status, setStatus] = useState('loading');
   const [error, setError] = useState(null);
@@ -24,7 +24,7 @@ export function CartProvider({ viewingAs = false, ownerId = null, organization =
   const [review, setReview] = useState(null);
   const [reviewStatus, setReviewStatus] = useState('idle');
   const [reviewNotice, setReviewNotice] = useState('');
-  const [pendingAttempt, setPendingAttempt] = useState(() => viewingAs ? null : loadAttempt(ownerId));
+  const [pendingAttempt, setPendingAttempt] = useState(() => loadAttempt(ownerId));
   const [, refreshRetryState] = useState(0);
   const attempt = useRef(pendingAttempt);
   const originalReview = useRef(null);
@@ -83,7 +83,7 @@ export function CartProvider({ viewingAs = false, ownerId = null, organization =
   };
 
   async function beginReview() {
-    if (viewingAs || attempt.current || busy.current || pendingIds.size) return;
+    if (attempt.current || busy.current || pendingIds.size) return;
     const version = ++reviewVersion.current;
     setReview(null); setReviewStatus('loading'); setReviewNotice(''); setActionError('');
     setActionNotice('');
@@ -114,7 +114,7 @@ export function CartProvider({ viewingAs = false, ownerId = null, organization =
   }
 
   async function checkout() {
-    if (viewingAs || busy.current || pendingIds.size) return;
+    if (busy.current || pendingIds.size) return;
     const retry = Boolean(attempt.current);
     if (!originalReview.current || (!retry && !review)) return;
     if (retry && (Date.now() - originalReview.current.receivedAt >= 600000 ||
@@ -167,7 +167,7 @@ export function CartProvider({ viewingAs = false, ownerId = null, organization =
   }
 
   async function checkPurchaseStatus() {
-    if (!attempt.current || busy.current || viewingAs) return;
+    if (!attempt.current || busy.current) return;
     busy.current = true; setCheckingOut(true); setCheckoutPhase('lookup'); setActionError('');
     try {
       const receipt = await api.lookupRedemption(attempt.current.key);
@@ -184,7 +184,7 @@ export function CartProvider({ viewingAs = false, ownerId = null, organization =
   }
 
   async function cancelPurchaseAttempt() {
-    if (!attempt.current || busy.current || viewingAs) return;
+    if (!attempt.current || busy.current) return;
     busy.current = true;
     setCheckingOut(true); setCheckoutPhase('cancelling'); setActionError('');
     try {
@@ -206,7 +206,7 @@ export function CartProvider({ viewingAs = false, ownerId = null, organization =
   }
 
   async function clear() {
-    if (viewingAs || attempt.current || busy.current || pendingIds.size) return;
+    if (attempt.current || busy.current || pendingIds.size) return;
     busy.current = true; setClearing(true); setActionError(''); clearReview();
     try {
       const data = await api.clearCart();
@@ -221,7 +221,7 @@ export function CartProvider({ viewingAs = false, ownerId = null, organization =
   }
 
   async function change(productId, action) {
-    if (viewingAs || attempt.current || busy.current || pendingIds.has(productId)) return;
+    if (attempt.current || busy.current || pendingIds.has(productId)) return;
     setPendingIds((ids) => new Set(ids).add(productId)); setActionError(''); clearReview();
     try {
       const data = await action(productId);
@@ -236,7 +236,7 @@ export function CartProvider({ viewingAs = false, ownerId = null, organization =
 
   return <CartContext.Provider value={{
     cart, status, error, actionError, actionNotice, clearActionError, checkout, checkingOut, checkoutPhase,
-    lastPurchase, clearLastPurchase, purchaseVersion, pendingIds, viewingAs, clear, clearing,
+    lastPurchase, clearLastPurchase, purchaseVersion, pendingIds, clear, clearing,
     open, setOpen, reload, review, reviewStatus, reviewNotice, beginReview, clearReview,
     pendingAttempt, checkPurchaseStatus, cancelPurchaseAttempt,
     canRetry: Boolean(pendingAttempt && originalReview.current &&

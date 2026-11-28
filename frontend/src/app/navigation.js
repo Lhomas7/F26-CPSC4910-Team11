@@ -14,6 +14,7 @@ export const NAV_ITEMS = [
   { to: '/users', label: 'Users', icon: 'users', roles: ['admin'] },
   { to: '/bulk-upload', label: 'Bulk upload', icon: 'upload', roles: ['sponsor', 'admin'] },
   { to: '/reports', label: 'Reports', icon: 'reports', roles: ['admin'] },
+  { to: '/faq', label: 'FAQ', icon: 'help', roles: ['guest', 'driver', 'sponsor', 'admin'] },
   {
     to: '/about',
     label: 'About',

@@ -758,7 +758,7 @@
 }
 
 .point-adjustment-submit button.danger:hover,
-.point-confirmation-actions button:not(.danger):hover {
+.point-confirmation-actions button:not(.danger, .primary):hover {
   background: var(--surface-2);
 }
 
@@ -768,6 +768,27 @@
   color: white;
 }
 
+.point-confirmation.is-award {
+  background: var(--accent-soft);
+  border-color: var(--success-line);
+}
+
+.point-confirmation.is-award strong {
+  color: var(--accent-strong);
+}
+
+.point-confirmation:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.point-confirmation-actions button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.point-confirmation-actions button.primary:hover,
 .point-confirmation-actions button.danger:hover {
   filter: brightness(0.93);
 }

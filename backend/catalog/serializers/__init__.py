@@ -4,6 +4,7 @@ from .products import (
     CatalogProductSerializer,
     ProductAvailabilitySerializer,
     ProductCreateSerializer,
+    ProductFeaturedSerializer,
 )
 
 __all__ = [
@@ -13,4 +14,5 @@ __all__ = [
     'CatalogProductSerializer',
     'ProductAvailabilitySerializer',
     'ProductCreateSerializer',
+    'ProductFeaturedSerializer',
 ]

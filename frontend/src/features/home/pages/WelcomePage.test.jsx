@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import * as api from 'api';
@@ -26,6 +26,7 @@ beforeEach(() => {
   api.getDrivers.mockResolvedValue([]);
   api.getMySponsors.mockResolvedValue({ active_sponsor_id: null, memberships: [] });
   api.getPointHistory.mockResolvedValue([]);
+  api.getPurchases.mockResolvedValue({ count: 0, next: null, previous: null, results: [] });
   api.getAdminUsers.mockResolvedValue([]);
   api.getAdminSponsorOrganizations.mockResolvedValue([]);
 });
@@ -104,12 +105,14 @@ test('a driver sees each sponsor separately, with no combined total, and recent 
   renderWelcomePage({ asDriver: true });
 
   expect(screen.queryByRole('link', { name: 'Go to drivers' })).not.toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'View all points' })).toHaveAttribute('href', '/points');
+  expect(screen.getByRole('link', { name: /^My profile/ })).toHaveAttribute('href', '/account');
+  expect(screen.getByRole('link', { name: /^My points/ })).toHaveAttribute('href', '/points');
+  expect(screen.getByRole('link', { name: /^Catalog/ })).toHaveAttribute('href', '/catalog');
+  expect(screen.getByRole('link', { name: /^Purchases/ })).toHaveAttribute('href', '/purchases');
   expect(screen.getByRole('link', { name: 'Apply to more sponsors' })).toHaveAttribute(
     'href',
     '/sponsors',
   );
-  expect(screen.getByRole('link', { name: 'My account' })).toHaveAttribute('href', '/account');
   const standings = await screen.findByRole('region', { name: 'Your sponsors' });
   expect(standings).toHaveTextContent('Palmetto Freight50 pts');
   expect(standings).toHaveTextContent('Upstate Logistics1,200 pts');
@@ -175,4 +178,128 @@ test('an admin gets account counts and shortcuts', async () => {
   expect(screen.getByText('Inactive accounts')).toBeInTheDocument();
   expect(screen.getByText('Sponsor organizations')).toBeInTheDocument();
   expect(api.getDrivers).not.toHaveBeenCalled();
+});
+
+/** The section headings in reading order, as a screen reader would list them. */
+function headingOrder() {
+  return screen.getAllByRole('heading').map((heading) => heading.textContent);
+}
+
+test.each([
+  ['driver', true],
+  ['sponsor', false],
+  ['admin', false],
+])('a %s sees Quick actions directly under the welcome header', async (role, asDriver) => {
+  useAuth.mockReturnValue({
+    user: { name: 'Sam Lee', username: 'sam.lee', account_type: role, company: 'Palmetto' },
+  });
+  renderWelcomePage({ asDriver });
+
+  await screen.findByRole('heading', { name: 'Quick actions' });
+  const order = headingOrder();
+  expect(order.indexOf('Quick actions')).toBe(order.indexOf('Welcome back, Sam Lee') + 1);
+});
+
+const purchase = (id, completedAt, items, totalPoints) => ({
+  id,
+  reference: `REDEMPTION-${id}`,
+  status: 'completed',
+  completed_at: completedAt,
+  total_points: totalPoints,
+  items: items.map(([name, quantity], index) => ({
+    id: index + 1,
+    product_name: name,
+    quantity,
+    unit_points: 100,
+  })),
+});
+
+function signInDriver(previousSignIn) {
+  useAuth.mockReturnValue({
+    user: {
+      name: 'Jamie Rivera',
+      username: 'jamie.rivera',
+      account_type: 'driver',
+      session: { previous_sign_in: previousSignIn },
+    },
+  });
+  api.getMySponsors.mockResolvedValue({
+    active_sponsor_id: 3,
+    memberships: [
+      { sponsor: { id: 3, name: 'Palmetto Freight' }, status: 'approved', point_balance: 50 },
+    ],
+  });
+}
+
+test('a driver sees their recent purchases with a link to all of them', async () => {
+  signInDriver(null);
+  api.getPurchases.mockResolvedValue({
+    count: 2,
+    results: [
+      purchase(
+        12,
+        '2026-11-20T15:00:00Z',
+        [
+          ['Travel Mug', 1],
+          ['Safety Jacket', 1],
+        ],
+        2495,
+      ),
+      purchase(11, '2026-11-02T15:00:00Z', [['Road Atlas', 1]], 900),
+    ],
+  });
+  renderWelcomePage({ asDriver: true });
+
+  const card = await screen.findByRole('region', { name: 'Recent purchases' });
+  expect(api.getPurchases).toHaveBeenCalledWith(1);
+  expect(within(card).getByRole('link', { name: /Travel Mug and 1 more/ })).toHaveAttribute(
+    'href',
+    '/purchases/12',
+  );
+  expect(within(card).getByText('2,495 pts')).toBeInTheDocument();
+  expect(within(card).getByText(/2 items/)).toBeInTheDocument();
+  expect(within(card).getByText(/1 item$/)).toBeInTheDocument();
+  expect(within(card).getByRole('link', { name: 'See all purchases' })).toHaveAttribute(
+    'href',
+    '/purchases',
+  );
+  // Without a previous visit there is nothing to compare against.
+  expect(screen.queryByRole('heading', { name: 'Since your last visit' })).not.toBeInTheDocument();
+  expect(screen.queryByText('New')).not.toBeInTheDocument();
+});
+
+test('activity since the last visit is summarized and marked new', async () => {
+  signInDriver('2026-11-10T12:00:00Z');
+  api.getPointHistory.mockResolvedValue([
+    { ...recent[0], id: 2, reason: 'Safe week', changed_at: '2026-11-15T12:00:00Z' },
+    { ...recent[0], id: 1, reason: 'Clean inspection', changed_at: '2026-11-01T12:00:00Z' },
+  ]);
+  api.getPurchases.mockResolvedValue({
+    count: 1,
+    results: [purchase(12, '2026-11-20T15:00:00Z', [['Travel Mug', 1]], 2495)],
+  });
+  renderWelcomePage({ asDriver: true });
+
+  const summary = await screen.findByRole('region', { name: 'Since your last visit' });
+  expect(summary).toHaveTextContent('1 point change and 1 purchase');
+  expect(screen.getAllByText('New')).toHaveLength(2);
+  const activity = screen.getByRole('region', { name: 'Recent point activity' });
+  const entry = (reason) =>
+    within(activity)
+      .getAllByRole('listitem')
+      .find((item) => within(item).queryByText(reason));
+  expect(within(entry('Safe week')).getByText('New')).toBeInTheDocument();
+  expect(within(entry('Clean inspection')).queryByText('New')).not.toBeInTheDocument();
+  const purchases = screen.getByRole('region', { name: 'Recent purchases' });
+  expect(within(purchases).getByText('New')).toBeInTheDocument();
+});
+
+test('a quiet stretch says nothing is new', async () => {
+  signInDriver('2026-11-25T12:00:00Z');
+  api.getPointHistory.mockResolvedValue(recent);
+  renderWelcomePage({ asDriver: true });
+
+  expect(await screen.findByRole('region', { name: 'Since your last visit' })).toHaveTextContent(
+    /Nothing new since/,
+  );
 });

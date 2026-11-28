@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 
 import { addToCart, checkout, getCart, removeFromCart, reviewCart } from 'api/cart';
-import { getCatalog } from 'api/catalog';
+import { getCatalog, getFeaturedCatalog } from 'api/catalog';
 import { ApiError } from 'api/client';
 import { useAuth } from 'auth/AuthContext';
 import { CartProvider, useCart } from 'features/cart/CartContext';
@@ -66,6 +66,7 @@ function renderPage(entry = '/catalog') {
 beforeEach(() => {
   useAuth.mockReturnValue({ user });
   getCatalog.mockReset();
+  getFeaturedCatalog.mockReset();
 });
 
 test('loads real Driver catalog, balance, rate and points without Sponsor actions', async () => {
@@ -423,12 +424,6 @@ describe('cart actions', () => {
     ).toBeInTheDocument();
     expect(getCatalog).toHaveBeenCalledTimes(2);
   });
-
-  test('View-As cannot change the cart', async () => {
-    getCatalog.mockResolvedValue(response());
-    renderWithCart({ viewingAs: true });
-    expect(await screen.findByRole('button', { name: 'Add Travel Mug to cart' })).toBeDisabled();
-  });
 });
 
 test('drivers search their sponsor\u2019s rewards by name and the term stays in the URL', async () => {
@@ -487,4 +482,27 @@ test('drivers can show only rewards that are in stock', async () => {
   );
   expect(getCatalog).toHaveBeenLastCalledWith(1, { availability: 'available' });
   expect(screen.getByText('1 available reward')).toBeInTheDocument();
+});
+
+test("shows the sponsor's featured rewards above the full catalog on page one", async () => {
+  const jacket = { ...product, id: 2, name: 'Safety Jacket', is_featured: true };
+  getCatalog.mockResolvedValue(response({ results: [product, jacket], count: 2 }));
+  getFeaturedCatalog.mockResolvedValue(response({ results: [jacket], count: 1 }));
+  renderPage();
+
+  const section = await screen.findByRole('region', { name: 'Featured rewards' });
+  expect(within(section).getByRole('heading', { name: 'Safety Jacket' })).toBeInTheDocument();
+  expect(within(section).queryByRole('heading', { name: 'Travel Mug' })).not.toBeInTheDocument();
+  expect(within(section).getByText('Featured')).toBeInTheDocument();
+  expect(getFeaturedCatalog).toHaveBeenCalledTimes(1);
+});
+
+test('hides the featured section while searching', async () => {
+  const jacket = { ...product, id: 2, name: 'Safety Jacket', is_featured: true };
+  getCatalog.mockResolvedValue(response());
+  getFeaturedCatalog.mockResolvedValue(response({ results: [jacket], count: 1 }));
+  renderPage('/catalog?q=mug');
+
+  expect(await screen.findByRole('heading', { name: product.name, level: 3 })).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Featured rewards' })).not.toBeInTheDocument();
 });

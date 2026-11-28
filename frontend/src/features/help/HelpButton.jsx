@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 
 import { getHelpContacts } from 'api';
 import Modal from 'components/feedback/Modal';
@@ -91,6 +92,13 @@ function HelpDialog({ onClose }) {
         </button>
       }
     >
+      <p className="help-faq">
+        Common questions are answered in the{' '}
+        <Link to="/faq" onClick={onClose}>
+          FAQ
+        </Link>
+        .
+      </p>
       {status === 'loading' && <p role="status">Loading contacts…</p>}
       {status === 'ready' && <HelpContacts contacts={data} />}
       {status !== 'loading' && status !== 'ready' && (

@@ -8,6 +8,7 @@ import CatalogPagination from '../components/CatalogPagination';
 import AvailabilityControl from '../components/AvailabilityControl';
 import CatalogFilters, { CatalogNoMatches } from '../components/CatalogFilters';
 import DeleteProductControl from '../components/DeleteProductControl';
+import FeaturedControl from '../components/FeaturedControl';
 import ProductCard from '../components/ProductCard';
 import SponsorProductFooter from '../components/SponsorProductFooter';
 import ProductGrid from '../components/ProductGrid';
@@ -55,6 +56,8 @@ export default function SponsorCatalogPage({ identity }) {
   const [accessError, setAccessError] = useState(null);
   const [deletedNotice, setDeletedNotice] = useState('');
   const [availability, setAvailability] = useState({ confirmed: {}, announcement: '' });
+  // Featured values confirmed by the server since the last catalog read.
+  const [featured, setFeatured] = useState({});
   const active = useRef(false);
   useEffect(() => {
     active.current = true;
@@ -74,6 +77,16 @@ export default function SponsorCatalogPage({ identity }) {
       };
     });
   }, []);
+  const onFeatured = useCallback((updated) => {
+    if (!active.current) return;
+    setFeatured((current) => ({ ...current, [updated.id]: updated.is_featured }));
+    setAvailability((current) => ({
+      ...current,
+      announcement: updated.is_featured
+        ? `${updated.name} is now featured.`
+        : `${updated.name} was removed from featured.`,
+    }));
+  }, []);
   const onDeleted = useCallback(
     (deleted) => {
       if (!active.current) return;
@@ -91,6 +104,7 @@ export default function SponsorCatalogPage({ identity }) {
     setAvailability((current) =>
       current.announcement ? { ...current, announcement: '' } : current,
     );
+    setFeatured({});
   }, [data]);
   const error = accessError || loadError;
   const busy = status === 'loading';
@@ -217,10 +231,14 @@ export default function SponsorCatalogPage({ identity }) {
                 </h2>
                 <ProductGrid>
                   {visible.results.map((record) => {
-                    const product = withConfirmedAvailability(
+                    const confirmed = withConfirmedAvailability(
                       record,
                       availability.confirmed[record.id],
                     );
+                    const product =
+                      record.id in featured
+                        ? { ...confirmed, is_featured: featured[record.id] }
+                        : confirmed;
                     return (
                       <ProductCard
                         key={product.id}
@@ -237,6 +255,12 @@ export default function SponsorCatalogPage({ identity }) {
                               onSaved={onSaved}
                               onAccessError={onAccessError}
                               onRefresh={reload}
+                            />
+                            <FeaturedControl
+                              product={product}
+                              disabled={busy}
+                              onSaved={onFeatured}
+                              onAccessError={onAccessError}
                             />
                             <DeleteProductControl
                               product={product}
