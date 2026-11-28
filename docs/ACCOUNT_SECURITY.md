@@ -74,9 +74,24 @@ races automatic expiration. The shared API client handles this response by
 restoring the administrator identity and showing the existing session-ended
 notice. Detection occurs on the next API request; idle polling is not added.
 
+### What an administrator can do while viewing as a user
+
+View-As shows the application exactly as the user sees it, and the administrator
+can walk through that user's flows. As a Driver, that includes applying to
+sponsors, switching the active sponsor, and using the cart and checkout. Changes
+that belong only to the account owner stay blocked with `403`: the user's own
+profile, password, MFA, and notifications, plus every `/api/admin/` write.
+
+Each successful change made during View-As (any non-GET `/api/` request other
+than stopping View-As or signing out) is recorded as an `AdminImpersonationEvent`
+with action `action`, the administrator, the viewed user, the request method and
+path in `reason`, and the IP address. A sponsor application submitted this way
+also lists the administrator as the actor in its status change history.
+
 ### View-As audit trail
 
-`AdminImpersonationEvent` records `start`, `stop`, `expire`, and `invalidate`.
+`AdminImpersonationEvent` records `start`, `stop`, `expire`, `invalidate`, and
+`action` (a change made while viewing as the user; see above).
 Automatic termination stores a stable `reason` code. Manual return uses
 `view_as_stopped`; signing out uses `signed_out`. An administrator session
 timeout records `session_expired` before clearing authentication.

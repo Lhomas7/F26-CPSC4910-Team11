@@ -424,12 +424,6 @@ describe('cart actions', () => {
     ).toBeInTheDocument();
     expect(getCatalog).toHaveBeenCalledTimes(2);
   });
-
-  test('View-As cannot change the cart', async () => {
-    getCatalog.mockResolvedValue(response());
-    renderWithCart({ viewingAs: true });
-    expect(await screen.findByRole('button', { name: 'Add Travel Mug to cart' })).toBeDisabled();
-  });
 });
 
 test('drivers search their sponsor\u2019s rewards by name and the term stays in the URL', async () => {

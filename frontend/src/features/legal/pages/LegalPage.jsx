@@ -297,8 +297,9 @@ export function PrivacyPage() {
             <strong>Within the program:</strong> each sponsor you belong to sees your name,
             username, email, telephone number, membership status, its own point and purchase records
             for you, and its own notes. Sponsors do not see your points, purchases, or notes from
-            other sponsors. Administrators may see account information and may view the application
-            as a driver or sponsor for support, which is recorded in the audit log.
+            other sponsors. Administrators may see account information and may view and use the
+            application as a driver or sponsor for support; every change they make that way is
+            recorded in the audit log.
           </li>
           <li>
             <strong>Service providers:</strong> hosting, database, email, or SMS providers may

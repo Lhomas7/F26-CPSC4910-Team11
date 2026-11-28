@@ -430,16 +430,20 @@ class DriverSponsorsView(APIView):
 class DriverSponsorApplyView(DriverSponsorsView):
     http_method_names = ['post', 'options']
 
+    # Allowed while viewing as a driver, so an administrator can walk through
+    # the application; the status change records the administrator as its actor.
     def post(self, request):
-        if getattr(request, 'impersonation_active', False):
-            raise PermissionDenied('Stop viewing as this user before applying to sponsors.')
         serializer = DriverSponsorApplySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
             apply_to_sponsors(
                 driver=request.user.driver_profile,
                 sponsors=serializer.validated_data['sponsor_ids'],
-                changed_by_user=request.user,
+                changed_by_user=(
+                    request.real_user
+                    if getattr(request, 'impersonation_active', False)
+                    else request.user
+                ),
             )
         except DriverMembershipError as error:
             return Response({error.field: error.message}, status=status.HTTP_400_BAD_REQUEST)

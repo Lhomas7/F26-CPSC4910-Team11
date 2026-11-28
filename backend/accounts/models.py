@@ -369,6 +369,9 @@ class AdminImpersonationEvent(models.Model):
         ('stop', 'Stopped'),
         ('expire', 'Expired'),
         ('invalidate', 'Invalidated'),
+        # A change the administrator made while viewing as the user; the reason
+        # holds the request method and path.
+        ('action', 'Acted as user'),
     ]
     ROLE_CHOICES = [('driver', 'Driver'), ('sponsor', 'Sponsor')]
 

@@ -236,11 +236,9 @@ function DriverCart({ enabled, user, children }) {
 /** The cart holds every sponsor's rewards but shows only the active sponsor's. */
 function SponsorCart({ user, children }) {
   const { activeSponsor, scopeKey } = useActiveSponsor();
-  const viewingAs = Boolean(user.impersonation?.active);
   return (
     <CartProvider
       key={sessionIdentity(user)}
-      viewingAs={viewingAs}
       ownerId={user.id}
       organization={activeSponsor?.sponsor.name || ''}
       scope={scopeKey}

@@ -125,7 +125,8 @@ function ApplyForm({ memberships, viewingAs, onApplied }) {
         <form onSubmit={submit}>
           {viewingAs && (
             <p className="banner">
-              You&apos;re viewing as this driver, so you can&apos;t apply for them.
+              You&apos;re viewing as this driver. An application you send is submitted for them and
+              recorded under your administrator account.
             </p>
           )}
           <SponsorCheckboxList
@@ -133,7 +134,7 @@ function ApplyForm({ memberships, viewingAs, onApplied }) {
             sponsors={available}
             selected={selected}
             onChange={setSelected}
-            disabled={busy || viewingAs}
+            disabled={busy}
           />
           {errors.length > 0 && (
             <div className="banner banner-error" role="alert">
@@ -145,7 +146,7 @@ function ApplyForm({ memberships, viewingAs, onApplied }) {
           <button
             className="button button-primary"
             type="submit"
-            disabled={busy || viewingAs || !selected.length}
+            disabled={busy || !selected.length}
           >
             {busy ? 'Sending…' : 'Apply'}
           </button>
