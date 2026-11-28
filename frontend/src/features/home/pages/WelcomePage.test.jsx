@@ -104,12 +104,14 @@ test('a driver sees each sponsor separately, with no combined total, and recent 
   renderWelcomePage({ asDriver: true });
 
   expect(screen.queryByRole('link', { name: 'Go to drivers' })).not.toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'View all points' })).toHaveAttribute('href', '/points');
+  expect(screen.getByRole('link', { name: /^My profile/ })).toHaveAttribute('href', '/account');
+  expect(screen.getByRole('link', { name: /^My points/ })).toHaveAttribute('href', '/points');
+  expect(screen.getByRole('link', { name: /^Catalog/ })).toHaveAttribute('href', '/catalog');
+  expect(screen.getByRole('link', { name: /^Purchases/ })).toHaveAttribute('href', '/purchases');
   expect(screen.getByRole('link', { name: 'Apply to more sponsors' })).toHaveAttribute(
     'href',
     '/sponsors',
   );
-  expect(screen.getByRole('link', { name: 'My account' })).toHaveAttribute('href', '/account');
   const standings = await screen.findByRole('region', { name: 'Your sponsors' });
   expect(standings).toHaveTextContent('Palmetto Freight50 pts');
   expect(standings).toHaveTextContent('Upstate Logistics1,200 pts');
@@ -175,4 +177,24 @@ test('an admin gets account counts and shortcuts', async () => {
   expect(screen.getByText('Inactive accounts')).toBeInTheDocument();
   expect(screen.getByText('Sponsor organizations')).toBeInTheDocument();
   expect(api.getDrivers).not.toHaveBeenCalled();
+});
+
+/** The section headings in reading order, as a screen reader would list them. */
+function headingOrder() {
+  return screen.getAllByRole('heading').map((heading) => heading.textContent);
+}
+
+test.each([
+  ['driver', true],
+  ['sponsor', false],
+  ['admin', false],
+])('a %s sees Quick actions directly under the welcome header', async (role, asDriver) => {
+  useAuth.mockReturnValue({
+    user: { name: 'Sam Lee', username: 'sam.lee', account_type: role, company: 'Palmetto' },
+  });
+  renderWelcomePage({ asDriver });
+
+  await screen.findByRole('heading', { name: 'Quick actions' });
+  const order = headingOrder();
+  expect(order.indexOf('Quick actions')).toBe(order.indexOf('Welcome back, Sam Lee') + 1);
 });

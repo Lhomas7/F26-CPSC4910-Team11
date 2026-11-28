@@ -35,6 +35,21 @@ export default function SponsorHome({ user }) {
   return (
     <div className="home-dashboard">
       <WelcomeHeader user={user} organization={user.company} />
+
+      <QuickActions>
+        <Link className="button button-large button-primary" to="/drivers">
+          Go to drivers
+        </Link>
+        <Link className="button button-large" to="/points">
+          View points
+        </Link>
+        <LinkDriverForm
+          company={user.company}
+          primary={false}
+          triggerClassName="button-large"
+          onLinked={handleLinked}
+        />
+      </QuickActions>
       {notice && (
         <p className="banner banner-success" role="status">
           {notice}
@@ -134,21 +149,6 @@ export default function SponsorHome({ user }) {
           )}
         </DashboardCard>
       </div>
-
-      <QuickActions>
-        <Link className="button button-large button-primary" to="/drivers">
-          Go to drivers
-        </Link>
-        <Link className="button button-large" to="/points">
-          View points
-        </Link>
-        <LinkDriverForm
-          company={user.company}
-          primary={false}
-          triggerClassName="button-large"
-          onLinked={handleLinked}
-        />
-      </QuickActions>
     </div>
   );
 }

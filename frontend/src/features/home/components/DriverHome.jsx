@@ -2,13 +2,14 @@ import { useCallback } from 'react';
 import { Link } from 'react-router-dom';
 
 import { getPointHistory } from 'api';
+import { AccountIcon, CatalogIcon, PointsIcon, PurchasesIcon } from 'components/primitives/Icons';
 import useApiRequest from 'hooks/useApiRequest';
 import { PointHistoryList } from 'features/points';
 import useDriverPointsRefresh from 'features/cart/useDriverPointsRefresh';
 import { membershipStatus, useActiveSponsor } from 'features/sponsors';
 import DashboardCard from './DashboardCard';
 import DashboardSkeleton from './DashboardSkeleton';
-import QuickActions from './QuickActions';
+import QuickActions, { QuickActionTile } from './QuickActions';
 import SectionError from './SectionError';
 import WelcomeHeader from './WelcomeHeader';
 
@@ -80,6 +81,38 @@ export default function DriverHome({ user }) {
     <div className="home-dashboard">
       <WelcomeHeader user={user} organization={activeSponsor?.sponsor.name} />
 
+      <QuickActions subtitle="Jump to the part of the program you need.">
+        <div className="home-action-tiles">
+          <QuickActionTile
+            to="/account"
+            icon={AccountIcon}
+            label="My profile"
+            description="Name, contact info, and password"
+          />
+          <QuickActionTile
+            to="/points"
+            icon={PointsIcon}
+            label="My points"
+            description="Balance and full point history"
+          />
+          <QuickActionTile
+            to="/catalog"
+            icon={CatalogIcon}
+            label="Catalog"
+            description="Browse and redeem rewards"
+          />
+          <QuickActionTile
+            to="/purchases"
+            icon={PurchasesIcon}
+            label="Purchases"
+            description="Orders you've placed"
+          />
+        </div>
+        <Link className="button" to="/sponsors">
+          Apply to more sponsors
+        </Link>
+      </QuickActions>
+
       {guidance && memberships.length > 0 && (
         <p className="banner banner-warning home-guidance" role="status">
           {guidance}
@@ -121,18 +154,6 @@ export default function DriverHome({ user }) {
           <DashboardSkeleton type="activity" />
         )}
       </DashboardCard>
-
-      <QuickActions>
-        <Link className="button button-large button-primary" to="/points">
-          View all points
-        </Link>
-        <Link className="button button-large" to="/sponsors">
-          Apply to more sponsors
-        </Link>
-        <Link className="button button-large" to="/account">
-          My account
-        </Link>
-      </QuickActions>
     </div>
   );
 }

@@ -489,16 +489,16 @@ stylesheet and tests.
 
 ### UI-025: Home Layout Corrections
 
-- [ ] Administrator Home: at split-screen widths the four summary cards must
+- [x] Administrator Home: at split-screen widths the four summary cards must
       form an even two-by-two grid (two columns, two rows). They currently
       wrap unevenly.
-- [ ] Check the same summary-card grid for Driver and Sponsor Home at full,
+- [x] Check the same summary-card grid for Driver and Sponsor Home at full,
       split, and narrow widths so no role ends up with an orphaned card.
-- [ ] Move the "Quick actions" card directly under the "Welcome back" card in
+- [x] Move the "Quick actions" card directly under the "Welcome back" card in
       every role's Home where it appears, instead of at the bottom of the page.
-- [ ] Confirm the new order still reads sensibly with a keyboard and screen
+- [x] Confirm the new order still reads sensibly with a keyboard and screen
       reader (heading order and focus order follow the visual order).
-- [ ] Update the Home tests if they depend on section order.
+- [x] Update the Home tests if they depend on section order.
 
 Likely implementation areas:
 
