@@ -9,7 +9,6 @@ from accounts.permissions import MFAEnrolled
 from catalog.serializers import CatalogBrowseProductSerializer
 from catalog.services import browse_catalog
 
-
 MAX_SEARCH_LENGTH = 100
 # Filters only narrow the catalog browse_catalog() already scoped to the
 # caller's organization; none of them can choose which organization.

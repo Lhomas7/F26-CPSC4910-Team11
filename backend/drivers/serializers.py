@@ -6,8 +6,8 @@ from rest_framework import serializers
 
 from accounts.input_cleaning import HumanTextField
 from accounts.models import SponsorDriverAlert
-from accounts.serializers.sponsor_organization import normalize_contact_phone
 from accounts.serializers.registration import SponsorIdsField
+from accounts.serializers.sponsor_organization import normalize_contact_phone
 
 from .models import (
     Driver,
