@@ -27,7 +27,7 @@ import {
   SponsorPurchaseDetailPage,
   SponsorPurchaseHistoryPage,
 } from 'features/purchases';
-import { SalesReportsPage } from 'features/reports';
+import { InvoicePage, SalesReportsPage } from 'features/reports';
 import { AppLayout } from './AppLayout';
 import { PAGE_ROLES } from './navigation';
 
@@ -135,6 +135,14 @@ export function AppRoutes() {
           element={
             <RequireAuth roles={PAGE_ROLES.reports}>
               <SalesReportsPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/reports/invoices"
+          element={
+            <RequireAuth roles={PAGE_ROLES.reports}>
+              <InvoicePage />
             </RequireAuth>
           }
         />

@@ -16,6 +16,13 @@ from .exports import (
     sales_utf8_csv_response,
     sales_xlsx_response,
 )
+from .invoice_exports import (
+    invoice_csv_response,
+    invoice_data,
+    invoice_html_response,
+    invoice_pdf_response,
+)
+from .invoices import build_invoice, parse_invoice_scope
 from .print_exports import sales_html_response, sales_pdf_response
 from .services import (
     VIEW_DETAIL,
@@ -181,3 +188,38 @@ class SalesReportView(AdminReportView):
             }
         )
         return response
+
+
+INVOICE_PARAMS = {'sponsor_id', 'start_date', 'end_date'}
+
+
+def _refuse_unknown(params, allowed):
+    unknown = params.keys() - allowed
+    if unknown:
+        raise ValidationError(
+            {key: 'This query parameter is not supported.' for key in sorted(unknown)}
+        )
+
+
+@method_decorator(never_cache, name='dispatch')
+class InvoiceView(AdminReportView):
+    """One sponsor's invoice: purchased items and prices, grouped by Driver."""
+
+    def get(self, request):
+        _refuse_unknown(request.query_params, INVOICE_PARAMS)
+        return Response(invoice_data(build_invoice(parse_invoice_scope(request.query_params))))
+
+
+@method_decorator(never_cache, name='dispatch')
+class InvoiceExportView(AdminReportView):
+    def get(self, request):
+        _refuse_unknown(request.query_params, INVOICE_PARAMS | {'file_format'})
+        exporters = {
+            'csv': invoice_csv_response,
+            'pdf': invoice_pdf_response,
+            'html': invoice_html_response,
+        }
+        exporter = exporters.get(request.query_params.get('file_format'))
+        if exporter is None:
+            raise ValidationError({'file_format': 'Choose csv, pdf, or html.'})
+        return exporter(build_invoice(parse_invoice_scope(request.query_params)))

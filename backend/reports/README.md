@@ -35,7 +35,17 @@ provide development records. No external store order or fulfillment is implied.
 - `GET /api/reports/sales/export/` takes the same filters plus `file_format`
   (`csv`, `csv-utf8`, `xlsx`, `pdf`, or `html`) and exports either view.
 
-Both endpoints require an active Administrator with enrolled MFA. The report
+- `GET /api/reports/invoices/?sponsor_id=` builds one Sponsor's invoice:
+  every completed sale, grouped by Driver, with each purchased item's name, unit
+  price, quantity, and line total, plus a subtotal per Driver and an invoice
+  total. Optional `start_date` and `end_date` set the billing period (same rules
+  as above). Prices come from the `RedemptionItem` snapshot taken at checkout,
+  and subtotals are the recorded sale amounts. A sale with no item snapshot
+  (such as local demo data) is listed as one unitemized line.
+- `GET /api/reports/invoices/export/` takes the same filters plus `file_format`
+  (`csv`, `pdf`, or `html`).
+
+All of these endpoints require an active Administrator with enrolled MFA. The report
 returns paginated rows plus totals across the full filtered scope.
 
 ## Focused tests

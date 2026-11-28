@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 
 import * as api from 'api';
 import { useAuth } from 'auth/AuthContext';
@@ -7,7 +8,9 @@ import SelectMenu from 'components/forms/SelectMenu';
 import StatePanel from 'components/feedback/StatePanel';
 import Skeleton from 'components/feedback/Skeleton';
 import useApiRequest from 'hooks/useApiRequest';
+import ReportCell from '../components/ReportCell';
 import SalesReportExport from '../components/SalesReportExport';
+import { money } from '../utils/format';
 import './SalesReportsPage.css';
 
 const GROUP_OPTIONS = [
@@ -36,25 +39,6 @@ function dateRangeText(startDate, endDate) {
   if (endDate) return `Through ${shortDate(endDate)}`;
   return 'All dates';
 }
-
-function ReportCell({ label, children }) {
-  return (
-    <td role="cell">
-      <span className="reports-cell-label" aria-hidden="true">
-        {label}
-      </span>
-      <span className="reports-cell-value">{children}</span>
-    </td>
-  );
-}
-
-const money = (value, digits) =>
-  new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(Number(value));
 
 function ReportSkeleton() {
   return (
@@ -301,6 +285,10 @@ function SalesReportsSession({ user }) {
                 Choose how to group the report, whether to list each sale, and an optional date
                 range, then narrow it to an organization or Driver. A Driver can be chosen on
                 their own to see their sales with every sponsor.
+              </p>
+              <p>
+                Need an itemized bill for one sponsor?{' '}
+                <Link to="/reports/invoices">Open sponsor invoices</Link>
               </p>
             </div>
             <div className="reports-filter-grid">
