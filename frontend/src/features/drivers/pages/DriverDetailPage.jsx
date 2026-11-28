@@ -1,14 +1,14 @@
 import { useCallback, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
-import { approveDriver, getDriver, getPointHistory, undoPointChange } from 'api';
+import { approveDriver, getDriver, getPointHistory, getPointTimeline, undoPointChange } from 'api';
 import PageHeader from 'app/PageHeader';
 import ConfirmDialog from 'components/feedback/ConfirmDialog';
 import Skeleton from 'components/feedback/Skeleton';
 import StatePanel from 'components/feedback/StatePanel';
 import Avatar from 'components/primitives/Avatar';
 import useApiRequest from 'hooks/useApiRequest';
-import { PointHistoryList } from 'features/points';
+import { PointBalanceChart, PointHistoryList } from 'features/points';
 import DriverAlertsPanel from '../components/DriverAlertsPanel';
 import DriverNotesPanel from '../components/DriverNotesPanel';
 import EditDriverDialog from '../components/EditDriverDialog';
@@ -43,6 +43,15 @@ export default function DriverDetailPage() {
     reload: loadHistory,
   } = useApiRequest(useCallback(() => getPointHistory({ driver: driverId }), [driverId]));
   const historyError = historyStatus === 'error' ? historyLoadError.message : '';
+  const {
+    data: timeline,
+    status: timelineStatus,
+    reload: loadTimeline,
+  } = useApiRequest(useCallback(() => getPointTimeline(driverId), [driverId]));
+  const reloadPoints = () => {
+    loadHistory();
+    loadTimeline();
+  };
 
   const approve = async () => {
     setSaving(true);
@@ -73,7 +82,7 @@ export default function DriverDetailPage() {
           ? `The ${amount}-point award was undone and removed from history.`
           : `The ${amount}-point deduction was undone and the points were returned.`,
       );
-      await loadHistory();
+      await Promise.all([loadHistory(), loadTimeline()]);
     } catch (requestError) {
       setUndoError(requestError.message || 'The point change could not be undone.');
     } finally {
@@ -149,14 +158,17 @@ export default function DriverDetailPage() {
               driver={driver}
               history={history}
               historyError={historyError}
+              timeline={timeline}
+              timelineStatus={timelineStatus}
               saving={saving}
               notice={notice}
               onApprove={approve}
               onAdjust={(balance) => {
                 setDriver((current) => ({ ...current, point_balance: balance }));
-                loadHistory();
+                reloadPoints();
               }}
               onRetryHistory={loadHistory}
+              onRetryTimeline={loadTimeline}
               onUndo={(entry) => {
                 setUndoError('');
                 setUndoTarget(entry);
@@ -210,11 +222,14 @@ function DriverWorkspace({
   driver,
   history,
   historyError,
+  timeline,
+  timelineStatus,
   saving,
   notice,
   onApprove,
   onAdjust,
   onRetryHistory,
+  onRetryTimeline,
   onUndo,
   undoingId,
   onRemove,
@@ -326,6 +341,29 @@ function DriverWorkspace({
       {approved && <DriverAlertsPanel driverId={driver.id} driverName={driver.name} />}
 
       <DriverNotesPanel driverId={driver.id} driverName={driver.name} />
+
+      <section className="card driver-history" aria-labelledby="driver-trend-heading">
+        <header>
+          <h2 id="driver-trend-heading">Point balance over time</h2>
+          <p>Balance after each award, deduction, or reward purchase.</p>
+        </header>
+        <div className="driver-history-body" aria-busy={timelineStatus === 'loading'}>
+          {timelineStatus !== 'loading' && timelineStatus !== 'ready' ? (
+            <div className="driver-history-error" role="alert">
+              <strong>The balance chart couldn&apos;t be loaded</strong>
+              <button className="button" type="button" onClick={onRetryTimeline}>
+                Try again
+              </button>
+            </div>
+          ) : timeline ? (
+            <PointBalanceChart points={timeline.points} driverName={driver.name} />
+          ) : (
+            <p className="point-history-empty" role="status">
+              Loading chart…
+            </p>
+          )}
+        </div>
+      </section>
 
       <section className="card driver-history" aria-labelledby="driver-history-heading">
         <header>

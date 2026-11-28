@@ -601,3 +601,41 @@
   font-size: 0.72rem;
   margin-top: 0.35rem;
 }
+
+/* Balance-over-time chart on the sponsor's driver page. */
+.point-balance-chart {
+  margin: 0;
+}
+
+.point-balance-chart svg {
+  display: block;
+  height: auto;
+  width: 100%;
+}
+
+.point-balance-chart-grid line {
+  stroke: var(--line-soft);
+  stroke-width: 1;
+}
+
+.point-balance-chart text {
+  fill: var(--ink-2);
+  font-size: 0.75rem;
+}
+
+.point-balance-chart-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linejoin: round;
+  stroke-width: 2.5;
+}
+
+.point-balance-chart-dot {
+  fill: var(--surface);
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.point-balance-chart-dot.is-deduction {
+  stroke: var(--danger);
+}

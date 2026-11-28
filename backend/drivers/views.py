@@ -106,6 +106,30 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
     def get_serializer_context(self):
         return {**super().get_serializer_context(), 'sponsor': self.request.user.sponsor_account.company}
 
+    @action(detail=True, methods=['get'], url_path='points-timeline')
+    def points_timeline(self, request, pk=None):
+        """The driver's balance with this sponsor after each change, oldest first.
+
+        Undone changes are left out, matching the balance shown elsewhere, so
+        the last point always equals the driver's current balance.
+        """
+        driver = self.get_object()
+        changes = (
+            PointTransaction.objects.filter(
+                driver=driver, sponsor_id=request.user.sponsor_account.company_id
+            )
+            .order_by('changed_at', 'id')
+            .values_list('changed_at', 'point_change')
+        )
+        balance = 0
+        points = []
+        for changed_at, point_change in changes:
+            balance += point_change
+            points.append(
+                {'changed_at': changed_at, 'point_change': point_change, 'balance': balance}
+            )
+        return Response({'points': points, 'balance': balance})
+
     @action(detail=True, methods=['post'], url_path='points')
     def points(self, request, pk=None):
         request_serializer = PointAdjustmentRequestSerializer(data=request.data)

@@ -504,6 +504,61 @@ class PointAdjustmentAPITests(APITestCase):
         self.assertEqual(response.data['point_balance'], 65)
 
 
+class PointTimelineAPITests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        PointAdjustmentAPITests.setUpTestData.__func__(cls)
+
+    def timeline(self, user=None, driver=None):
+        self.client.force_authenticate(user or self.sponsor_user)
+        return self.client.get(
+            reverse('driver-points-timeline', kwargs={'pk': (driver or self.driver).pk})
+        )
+
+    def record(self, amount, sponsor=None):
+        return PointTransaction.objects.create(
+            driver=self.driver,
+            sponsor=sponsor or self.company,
+            changed_by_user=self.sponsor_user,
+            point_change=amount,
+            reason='Timeline entry',
+        )
+
+    def test_returns_running_balance_oldest_first(self):
+        self.record(100)
+        self.record(-30)
+        self.record(50)
+
+        response = self.timeline()
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual([p['balance'] for p in response.data['points']], [100, 70, 120])
+        self.assertEqual([p['point_change'] for p in response.data['points']], [100, -30, 50])
+        self.assertEqual(response.data['balance'], 120)
+
+    def test_excludes_other_sponsors_and_undone_changes(self):
+        add_membership(self.driver, self.other_company)
+        self.record(40)
+        self.record(999, sponsor=self.other_company)
+        undone = self.record(25)
+        PointTransaction.all_objects.filter(pk=undone.pk).update(
+            undone_at=undone.changed_at, undone_by_user=self.sponsor_user
+        )
+
+        response = self.timeline()
+
+        self.assertEqual([p['balance'] for p in response.data['points']], [40])
+
+    def test_empty_history_and_scoping(self):
+        self.assertEqual(self.timeline().data, {'points': [], 'balance': 0})
+        self.assertEqual(
+            self.timeline(driver=self.other_driver).status_code, status.HTTP_404_NOT_FOUND
+        )
+        self.assertEqual(
+            self.timeline(user=self.driver_user).status_code, status.HTTP_403_FORBIDDEN
+        )
+
+
 class DriverViewSetMFAGateTests(APITestCase):
     """The MFAEnrolled permission (accounts/permissions.py) applied to this
     viewset should block sponsors until they enroll, and block a driver only
