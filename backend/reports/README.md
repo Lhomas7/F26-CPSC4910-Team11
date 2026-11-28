@@ -25,9 +25,16 @@ provide development records. No external store order or fulfillment is implied.
 - `GET /api/reports/sales/` requires `group_by=sponsor` or `group_by=driver`.
   Optional `sponsor_id` narrows either report. Optional `driver_id` is accepted
   only for a Driver report with a matching Sponsor.
+- `view=summary` (the default) returns one row per Sponsor or Driver;
+  `view=detail` returns one row per sale with its date, reference, Sponsor,
+  Driver, gross amount, and project share.
+- Optional `start_date` and `end_date` (`YYYY-MM-DD`, inclusive, compared with
+  the sale's completion date in UTC) limit both views and their totals.
+- `GET /api/reports/sales/export/` takes the same filters plus `file_format`
+  (`csv`, `csv-utf8`, `xlsx`, `pdf`, or `html`) and exports either view.
 
 Both endpoints require an active Administrator with enrolled MFA. The report
-returns paginated grouped rows plus totals across the full filtered scope.
+returns paginated rows plus totals across the full filtered scope.
 
 ## Focused tests
 

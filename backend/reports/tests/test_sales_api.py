@@ -89,6 +89,7 @@ class SalesReportApiTests(APITestCase):
                 'Sponsor filter',
                 'Driver filter',
                 'Generated (UTC)',
+                'Date range',
             ],
         )
         self.assertEqual([row[1] for row in rows[1:-1]], ['Alice Driver', 'Bob Driver'])
@@ -106,6 +107,7 @@ class SalesReportApiTests(APITestCase):
         )
         self.assertEqual(rows[-1][6:9], ['Sales by Driver', f'ID {self.alpha.pk}', 'All drivers'])
         generated = datetime.fromisoformat(rows[-1][9])
+        self.assertEqual(rows[-1][10], 'All dates')
         self.assertEqual(generated.utcoffset().total_seconds(), 0)
         self.assertEqual(rows[1][6:], rows[-1][6:])
 
@@ -461,3 +463,149 @@ class SalesReportApiTests(APITestCase):
         self.assertEqual({row['project_share_usd'] for row in rows}, {'0.3495', '0.0001'})
         options = self.client.get(reverse('reports:sales-options'), {'sponsor_id': self.alpha.pk})
         self.assertEqual([row['id'] for row in options.data['drivers']].count(self.driver_a.pk), 1)
+
+
+class SalesReportDetailAndDateTests(APITestCase):
+    """Sales by sponsor: summary or one row per sale, inside an optional date range."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = User.objects.create_superuser(username='detail.admin', password='x')
+        enroll_totp(cls.admin)
+        cls.alpha = SponsorCompany.objects.create(name='Alpha Logistics')
+        cls.beta = SponsorCompany.objects.create(name='Beta Transit')
+        cls.alice = create_driver(
+            user=User.objects.create_user(username='alice.detail'),
+            name='Alice Driver',
+            sponsor=cls.alpha,
+            status='approved',
+        )
+        cls.cora = create_driver(
+            user=User.objects.create_user(username='cora.detail'),
+            name='Cora Driver',
+            sponsor=cls.beta,
+            status='approved',
+        )
+        for reference, driver, sponsor, amount, day in (
+            ('OCT-A', cls.alice, cls.alpha, '10.00', 5),
+            ('NOV-A', cls.alice, cls.alpha, '20.00', 10),
+            ('NOV-C', cls.cora, cls.beta, '100.00', 20),
+        ):
+            completed = datetime(
+                2026,
+                10 if reference.startswith('OCT') else 11,
+                day,
+                15,
+                30,
+                tzinfo=timezone.get_current_timezone(),
+            )
+            CompletedSale.objects.create(
+                sponsor=sponsor,
+                driver=driver,
+                reference=reference,
+                gross_amount_usd=Decimal(amount),
+                completed_at=completed,
+            )
+
+    def setUp(self):
+        self.client.force_authenticate(self.admin)
+
+    def report(self, **params):
+        response = self.client.get(reverse('reports:sales'), {'group_by': 'sponsor', **params})
+        self.assertEqual(response.status_code, 200, response.data)
+        return response.data
+
+    def test_summary_is_the_default_view(self):
+        data = self.report()
+        self.assertEqual(data['scope']['view'], 'summary')
+        self.assertEqual(
+            [(row['sponsor']['name'], row['sale_count']) for row in data['results']],
+            [('Alpha Logistics', 2), ('Beta Transit', 1)],
+        )
+
+    def test_detail_lists_each_sale_with_its_driver_and_fee(self):
+        data = self.report(view='detail')
+
+        self.assertEqual(data['count'], 3)
+        self.assertEqual([row['reference'] for row in data['results']], ['OCT-A', 'NOV-A', 'NOV-C'])
+        first = data['results'][0]
+        self.assertEqual(first['gross_sales_usd'], '10.00')
+        self.assertEqual(first['project_share_usd'], '0.1000')
+        self.assertEqual(first['driver']['name'], 'Alice Driver')
+        self.assertEqual(first['sponsor']['name'], 'Alpha Logistics')
+        self.assertTrue(first['completed_at'].startswith('2026-10-05T15:30'))
+        self.assertEqual(data['summary']['gross_sales_usd'], '130.00')
+
+    def test_date_range_is_inclusive_and_filters_summary_and_detail(self):
+        for view in ('summary', 'detail'):
+            with self.subTest(view=view):
+                data = self.report(view=view, start_date='2026-11-10', end_date='2026-11-20')
+                self.assertEqual(data['summary']['sale_count'], 2)
+                self.assertEqual(data['summary']['gross_sales_usd'], '120.00')
+                self.assertEqual(data['scope']['start_date'], '2026-11-10')
+                self.assertEqual(data['scope']['end_date'], '2026-11-20')
+        self.assertEqual(self.report(start_date='2026-11-11')['summary']['sale_count'], 1)
+        self.assertEqual(self.report(end_date='2026-10-31')['summary']['sale_count'], 1)
+        one_sponsor = self.report(view='detail', sponsor_id=self.alpha.pk, start_date='2026-11-01')
+        self.assertEqual([row['reference'] for row in one_sponsor['results']], ['NOV-A'])
+
+    def test_rejects_bad_views_and_dates(self):
+        url = reverse('reports:sales')
+        for params in (
+            {'view': 'everything'},
+            {'start_date': '11/10/2026'},
+            {'end_date': 'soon'},
+            {'start_date': '2026-11-20', 'end_date': '2026-11-10'},
+        ):
+            with self.subTest(params=params):
+                response = self.client.get(url, {'group_by': 'sponsor', **params})
+                self.assertEqual(response.status_code, 400)
+
+    def test_detail_exports_list_each_sale_and_the_date_range(self):
+        url = reverse('reports:sales-export')
+        scope = {
+            'group_by': 'sponsor',
+            'view': 'detail',
+            'start_date': '2026-11-01',
+            'end_date': '2026-11-30',
+        }
+        response = self.client.get(url, {**scope, 'file_format': 'csv'})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            'sales-by-sponsor-detail-from-2026-11-01-to-2026-11-30-',
+            response['Content-Disposition'],
+        )
+        rows = list(csv.reader(StringIO(response.content.decode('utf-8-sig'))))
+        self.assertEqual(
+            rows[0][:7],
+            [
+                'Completed (UTC)',
+                'Reference',
+                'Sponsor',
+                'Driver',
+                'Username',
+                'Gross sales (USD)',
+                'Project share (USD)',
+            ],
+        )
+        self.assertEqual([row[1] for row in rows[1:-1]], ['NOV-A', 'NOV-C'])
+        self.assertEqual(rows[1][0], '2026-11-10 15:30')
+        self.assertEqual(rows[-1][:7], ['Total (2 sales)', '', '', '', '', '120.00', '1.2000'])
+        self.assertEqual(rows[-1][7], 'Sales by Sponsor (detail)')
+        self.assertEqual(rows[-1][-1], '2026-11-01 to 2026-11-30')
+
+        html = self.client.get(url, {**scope, 'file_format': 'html'})
+        self.assertContains(html, 'NOV-C')
+        self.assertNotContains(html, 'OCT-A')
+        self.assertContains(html, '2026-11-01 to 2026-11-30')
+        self.assertContains(html, '<td class="number">120.00</td>')
+
+        for file_format in ('xlsx', 'pdf', 'csv-utf8'):
+            with self.subTest(file_format=file_format):
+                export = self.client.get(url, {**scope, 'file_format': file_format})
+                self.assertEqual(export.status_code, 200)
+
+        summary_pdf = self.client.get(
+            url, {'group_by': 'sponsor', 'start_date': '2026-11-01', 'file_format': 'pdf'}
+        )
+        self.assertEqual(summary_pdf.status_code, 200)

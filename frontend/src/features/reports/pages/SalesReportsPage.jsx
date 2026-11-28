@@ -14,7 +14,28 @@ const GROUP_OPTIONS = [
   { value: 'sponsor', label: 'Sales by sponsor' },
   { value: 'driver', label: 'Sales by driver' },
 ];
+const VIEW_OPTIONS = [
+  { value: 'summary', label: 'Summary' },
+  { value: 'detail', label: 'Detail (each sale)' },
+];
 const PAGE_SIZE = 50;
+
+const dateFormat = new Intl.DateTimeFormat('en-US', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: 'UTC',
+});
+const shortDate = (value) =>
+  new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(
+    new Date(`${value}T00:00:00Z`),
+  );
+
+function dateRangeText(startDate, endDate) {
+  if (startDate && endDate) return `${shortDate(startDate)} – ${shortDate(endDate)}`;
+  if (startDate) return `From ${shortDate(startDate)}`;
+  if (endDate) return `Through ${shortDate(endDate)}`;
+  return 'All dates';
+}
 
 function ReportCell({ label, children }) {
   return (
@@ -63,7 +84,13 @@ function SalesReportsSession({ user }) {
   const [groupBy, setGroupBy] = useState('sponsor');
   const [sponsorId, setSponsorId] = useState('all');
   const [driverId, setDriverId] = useState('all');
-  const [reportView, setReportView] = useState('detailed');
+  const [reportView, setReportView] = useState('summary');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const dateError =
+    startDate && endDate && startDate > endDate
+      ? 'Choose an end date on or after the start date.'
+      : '';
   const [report, setReport] = useState(null);
   const [reportStatus, setReportStatus] = useState('idle');
   const [reportError, setReportError] = useState('');
@@ -135,11 +162,15 @@ function SalesReportsSession({ user }) {
 
   const runReport = async (nextPage = 1, scope = null, moveFocus = true) => {
     if (accessDenied || user?.account_type !== 'admin') return;
+    if (!scope && dateError) return;
     const requestId = ++latest.current;
     const pending = scope || {
       groupBy,
       sponsorId,
       driverId,
+      view: reportView,
+      startDate,
+      endDate,
       sponsorName:
         sponsorOptions.find((item) => item.value === sponsorId)?.label || 'All organizations',
       driverName: driverOptions.find((item) => item.value === driverId)?.label || 'All Drivers',
@@ -153,6 +184,9 @@ function SalesReportsSession({ user }) {
         groupBy: pending.groupBy,
         sponsorId: pending.sponsorId,
         driverId: pending.driverId,
+        view: pending.view,
+        startDate: pending.startDate,
+        endDate: pending.endDate,
         page: nextPage,
       });
       if (requestId !== latest.current) return;
@@ -178,6 +212,9 @@ function SalesReportsSession({ user }) {
   };
 
   const resultGroup = report?.scope?.group_by || submitted?.groupBy || groupBy;
+  const resultView = report?.scope?.view || submitted?.view || 'summary';
+  const detail = resultView === 'detail';
+  const rowNoun = detail ? 'sales' : 'grouped rows';
   const scopeText = submitted
     ? [
         resultGroup === 'driver' ? 'Sales by Driver' : 'Sales by sponsor',
@@ -189,13 +226,18 @@ function SalesReportsSession({ user }) {
                 : `${submitted.driverName} ${submitted.driverUsername}`,
             ]
           : []),
+        detail ? 'Each sale' : 'Summary',
+        dateRangeText(submitted.startDate, submitted.endDate),
       ].join(' · ')
     : '';
   const selectionsChanged =
     submitted &&
     (submitted.groupBy !== groupBy ||
       submitted.sponsorId !== sponsorId ||
-      submitted.driverId !== driverId);
+      submitted.driverId !== driverId ||
+      submitted.view !== reportView ||
+      submitted.startDate !== startDate ||
+      submitted.endDate !== endDate);
   const rate = report
     ? Number(report.summary.project_share_rate_percent).toLocaleString('en-US')
     : '1';
@@ -237,7 +279,7 @@ function SalesReportsSession({ user }) {
           {reportStatus === 'loading'
             ? 'Running sales report'
             : reportStatus === 'ready'
-              ? `Report ready. ${report?.count || 0} grouped rows.`
+              ? `Report ready. ${report?.count || 0} ${rowNoun}.`
               : reportError}
         </p>
         {optionsStatus === 'loading' && !options && (
@@ -255,7 +297,10 @@ function SalesReportsSession({ user }) {
           <section className="card reports-controls" aria-labelledby="report-scope-heading">
             <div>
               <h2 id="report-scope-heading">Report scope</h2>
-              <p>Choose how to group the report, then narrow it to an organization or Driver.</p>
+              <p>
+                Choose how to group the report, whether to list each sale, and an optional date
+                range, then narrow it to an organization or Driver.
+              </p>
             </div>
             <div className="reports-filter-grid">
               <label>
@@ -265,6 +310,39 @@ function SalesReportsSession({ user }) {
                   value={groupBy}
                   options={GROUP_OPTIONS}
                   onChange={changeGroup}
+                />
+              </label>
+              <label>
+                <span>View</span>
+                <SelectMenu
+                  label="Report view"
+                  value={reportView}
+                  options={VIEW_OPTIONS}
+                  onChange={setReportView}
+                />
+              </label>
+              <label>
+                <span>From</span>
+                <input
+                  className="reports-date"
+                  type="date"
+                  value={startDate}
+                  max={endDate || undefined}
+                  onChange={(event) => setStartDate(event.target.value)}
+                  aria-invalid={Boolean(dateError)}
+                  aria-describedby={dateError ? 'report-date-error' : undefined}
+                />
+              </label>
+              <label>
+                <span>Through</span>
+                <input
+                  className="reports-date"
+                  type="date"
+                  value={endDate}
+                  min={startDate || undefined}
+                  onChange={(event) => setEndDate(event.target.value)}
+                  aria-invalid={Boolean(dateError)}
+                  aria-describedby={dateError ? 'report-date-error' : undefined}
                 />
               </label>
               <label>
@@ -317,10 +395,15 @@ function SalesReportsSession({ user }) {
                 className="button button-primary reports-run"
                 type="button"
                 onClick={() => runReport(1)}
-                disabled={reportStatus === 'loading'}
+                disabled={reportStatus === 'loading' || Boolean(dateError)}
               >
                 {reportStatus === 'loading' ? 'Running…' : 'Run report'}
               </button>
+              {dateError && (
+                <p className="reports-scope-note error" id="report-date-error" role="alert">
+                  {dateError}
+                </p>
+              )}
             </div>
           </section>
         )}
@@ -356,25 +439,7 @@ function SalesReportsSession({ user }) {
               Results
             </h2>
             <p className="reports-scope">{scopeText}</p>
-            <div className="reports-view-toggle" role="group" aria-label="Report detail level">
-              <button
-                className={`button ${reportView === 'summary' ? 'button-primary' : ''}`}
-                type="button"
-                aria-pressed={reportView === 'summary'}
-                onClick={() => setReportView('summary')}
-              >
-                Summary view
-              </button>
-              <button
-                className={`button ${reportView === 'detailed' ? 'button-primary' : ''}`}
-                type="button"
-                aria-pressed={reportView === 'detailed'}
-                onClick={() => setReportView('detailed')}
-              >
-                Detailed view
-              </button>
-            </div>
-            {resultGroup === 'driver' && (
+            {resultGroup === 'driver' && !detail && (
               <p className="reports-scope-note">
                 Grouped by Driver and the organization recorded on each sale.
               </p>
@@ -403,10 +468,12 @@ function SalesReportsSession({ user }) {
                 <small className="stat-note">Exact {rate}% share, including fractional cents</small>
               </article>
             </div>
-            {reportView === 'summary' ? null : report.results.length === 0 ? (
+            {report.results.length === 0 ? (
               <StatePanel className="reports-state" title="No completed sales in this scope">
-                <p>Try a broader sponsor or Driver selection.</p>
+                <p>Try a broader sponsor, Driver, or date selection.</p>
               </StatePanel>
+            ) : detail ? (
+              <SaleDetailTable rows={report.results} caption={scopeText} rate={rate} />
             ) : (
               <div className="card reports-table-card">
                 <table role="table">
@@ -459,7 +526,7 @@ function SalesReportsSession({ user }) {
                 </table>
               </div>
             )}
-            {reportView === 'detailed' && report.count > PAGE_SIZE && (
+            {report.count > PAGE_SIZE && (
               <nav className="reports-pagination" aria-label="Sales report pages">
                 <span className="reports-pagination-range">
                   Showing {((page - 1) * PAGE_SIZE + 1).toLocaleString('en-US')}–
@@ -467,7 +534,7 @@ function SalesReportsSession({ user }) {
                     (page - 1) * PAGE_SIZE + report.results.length,
                     report.count,
                   ).toLocaleString('en-US')}{' '}
-                  of {report.count.toLocaleString('en-US')} grouped rows
+                  of {report.count.toLocaleString('en-US')} {rowNoun}
                 </span>
                 <button
                   className="button"
@@ -493,6 +560,62 @@ function SalesReportsSession({ user }) {
           </section>
         )}
       </main>
+    </div>
+  );
+}
+
+/** One row per completed sale, with the driver and the project's share of it. */
+function SaleDetailTable({ rows, caption, rate }) {
+  return (
+    <div className="card reports-table-card">
+      <table role="table">
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr role="row">
+            <th scope="col" role="columnheader">
+              Completed (UTC)
+            </th>
+            <th scope="col" role="columnheader">
+              Reference
+            </th>
+            <th scope="col" role="columnheader">
+              Sponsor organization
+            </th>
+            <th scope="col" role="columnheader">
+              Driver
+            </th>
+            <th scope="col" role="columnheader">
+              Gross sale
+            </th>
+            <th scope="col" role="columnheader">
+              Project share ({rate}%)
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr role="row" key={row.id}>
+              <ReportCell label="Completed (UTC)">
+                <time dateTime={row.completed_at}>
+                  {dateFormat.format(new Date(row.completed_at))}
+                </time>
+              </ReportCell>
+              <ReportCell label="Reference">
+                <code className="reports-reference">{row.reference}</code>
+              </ReportCell>
+              <ReportCell label="Sponsor organization">{row.sponsor.name}</ReportCell>
+              <ReportCell label="Driver">
+                <strong>{row.driver.name}</strong>
+                <small>@{row.driver.username}</small>
+              </ReportCell>
+              <ReportCell label="Gross sale">{money(row.gross_sales_usd, 2)}</ReportCell>
+              <ReportCell label={`Project share (${rate}%)`}>
+                {money(row.project_share_usd, 4)}
+              </ReportCell>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

@@ -68,6 +68,9 @@ test('runs an all-sponsor report and displays audited totals', async () => {
     groupBy: 'sponsor',
     sponsorId: 'all',
     driverId: 'all',
+    view: 'summary',
+    startDate: '',
+    endDate: '',
     page: 1,
   });
 });
@@ -128,6 +131,9 @@ test('loads selected sponsor drivers and runs one-driver scope', async () => {
     groupBy: 'driver',
     sponsorId: '1',
     driverId: '8',
+    view: 'summary',
+    startDate: '',
+    endDate: '',
     page: 1,
   });
 });
@@ -172,6 +178,9 @@ test('pagination keeps the submitted scope after draft filters change', async ()
       groupBy: 'sponsor',
       sponsorId: 'all',
       driverId: 'all',
+      view: 'summary',
+      startDate: '',
+      endDate: '',
       page: 2,
     }),
   );
@@ -190,6 +199,9 @@ test('retry keeps the failed scope after draft selections change', async () => {
     groupBy: 'sponsor',
     sponsorId: 'all',
     driverId: 'all',
+    view: 'summary',
+    startDate: '',
+    endDate: '',
     page: 1,
   });
 });
@@ -224,4 +236,56 @@ test('an identity change discards an outstanding report response', async () => {
   await act(async () => resolve(sponsorReport));
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
   expect(screen.queryByText('$140.00')).not.toBeInTheDocument();
+});
+
+test('detail view lists each sale inside the chosen date range', async () => {
+  api.getSalesReport.mockResolvedValue({
+    ...sponsorReport,
+    count: 1,
+    scope: { group_by: 'sponsor', view: 'detail', start_date: '2026-11-01', end_date: '2026-11-30' },
+    results: [
+      {
+        id: 41,
+        reference: 'REDEMPTION-41',
+        completed_at: '2026-11-10T15:30:00Z',
+        gross_sales_usd: '20.00',
+        project_share_usd: '0.2000',
+        sponsor: { id: 1, name: 'Alpha Logistics' },
+        driver: { id: 8, name: 'Alice Driver', username: 'alice.driver' },
+      },
+    ],
+  });
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Report view' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Detail (each sale)' }));
+  fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-11-01' } });
+  fireEvent.change(screen.getByLabelText('Through'), { target: { value: '2026-11-30' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Run report' }));
+
+  const table = await screen.findByRole('table');
+  expect(within(table).getByText('REDEMPTION-41')).toBeInTheDocument();
+  expect(within(table).getByText('Alice Driver')).toBeInTheDocument();
+  expect(within(table).getByText('$0.2000')).toBeInTheDocument();
+  expect(
+    screen.getByText(/Each sale · Nov 1, 2026 – Nov 30, 2026/, { selector: 'p' }),
+  ).toBeInTheDocument();
+  expect(api.getSalesReport).toHaveBeenCalledWith({
+    groupBy: 'sponsor',
+    sponsorId: 'all',
+    driverId: 'all',
+    view: 'detail',
+    startDate: '2026-11-01',
+    endDate: '2026-11-30',
+    page: 1,
+  });
+});
+
+test('a backwards date range cannot be run', async () => {
+  renderPage();
+  fireEvent.change(await screen.findByLabelText('From'), { target: { value: '2026-11-20' } });
+  fireEvent.change(screen.getByLabelText('Through'), { target: { value: '2026-11-10' } });
+
+  expect(screen.getByRole('alert')).toHaveTextContent('end date on or after the start date');
+  expect(screen.getByRole('button', { name: 'Run report' })).toBeDisabled();
+  expect(api.getSalesReport).not.toHaveBeenCalled();
 });

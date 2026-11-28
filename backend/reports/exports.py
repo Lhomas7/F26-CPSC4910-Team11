@@ -7,10 +7,21 @@ from io import BytesIO
 from django.http import FileResponse, HttpResponse
 from xlsxwriter import Workbook
 
-from .services import GROUP_DRIVER, SalesReportScope, sales_report_queryset
+from .services import (
+    GROUP_DRIVER,
+    VIEW_DETAIL,
+    SalesReportScope,
+    sales_report_detail_queryset,
+    sales_report_queryset,
+)
 
 CSV_TYPE = 'text/csv; charset=utf-8'
 XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+# How each trailing numeric column is formatted: a count, dollars to the cent,
+# or the project share to four places.
+SUMMARY_KINDS = ('count', 'usd2', 'usd4')
+DETAIL_KINDS = ('usd2', 'usd4')
+XLSX_FORMATS = {'count': '#,##0', 'usd2': '"$"#,##0.00', 'usd4': '"$"#,##0.0000'}
 
 
 @dataclass(frozen=True)
@@ -20,21 +31,44 @@ class SalesExport:
     headings: tuple[str, ...]
     rows: list[tuple]
     total: tuple
+    numeric_kinds: tuple[str, ...] = SUMMARY_KINDS
 
     @property
     def title(self):
-        return f'Sales by {self.scope.group_by.title()}'
+        title = f'Sales by {self.scope.group_by.title()}'
+        return f'{title} (detail)' if self.scope.view == VIEW_DETAIL else title
+
+    @property
+    def label_count(self):
+        return len(self.headings) - len(self.numeric_kinds)
+
+    @property
+    def date_range(self):
+        start, end = self.scope.start_date, self.scope.end_date
+        if not start and not end:
+            return 'All dates'
+        if start and end:
+            return f'{start.isoformat()} to {end.isoformat()}'
+        return f'From {start.isoformat()}' if start else f'Through {end.isoformat()}'
 
     def filename(self, extension):
         name = f'sales-by-{self.scope.group_by}'
+        if self.scope.view == VIEW_DETAIL:
+            name += '-detail'
         if self.scope.sponsor_id:
             name += f'-sponsor-{self.scope.sponsor_id}'
         if self.scope.driver_id:
             name += f'-driver-{self.scope.driver_id}'
+        if self.scope.start_date:
+            name += f'-from-{self.scope.start_date.isoformat()}'
+        if self.scope.end_date:
+            name += f'-to-{self.scope.end_date.isoformat()}'
         return f'{name}-{self.generated_at:%Y-%m-%d}.{extension}'
 
 
 def build_sales_export(scope):
+    if scope.view == VIEW_DETAIL:
+        return _build_detail_export(scope)
     by_driver = scope.group_by == GROUP_DRIVER
     labels = ('Sponsor', 'Driver', 'Username') if by_driver else ('Sponsor',)
     headings = (*labels, 'Completed sales', 'Gross sales (USD)', 'Project share (USD)')
@@ -54,6 +88,40 @@ def build_sales_export(scope):
         share += row_share
     total = ('Total', *('' for _ in labels[1:]), count, gross, share)
     return SalesExport(scope, datetime.now(UTC), headings, rows, total)
+
+
+def _build_detail_export(scope):
+    """One row per sale, totalled from the rows actually exported."""
+    headings = (
+        'Completed (UTC)',
+        'Reference',
+        'Sponsor',
+        'Driver',
+        'Username',
+        'Gross sales (USD)',
+        'Project share (USD)',
+    )
+    rows = []
+    gross, share = Decimal('0.00'), Decimal('0.0000')
+    for row in sales_report_detail_queryset(scope).iterator():
+        row_gross = row['gross_amount_usd'].quantize(Decimal('0.01'))
+        row_share = row['project_share_usd'].quantize(Decimal('0.0001'))
+        rows.append(
+            (
+                row['completed_at'].astimezone(UTC).strftime('%Y-%m-%d %H:%M'),
+                row['reference'],
+                row['sponsor__name'],
+                row['driver__name'],
+                row['driver__user__username'],
+                row_gross,
+                row_share,
+            )
+        )
+        gross += row_gross
+        share += row_share
+    count = len(rows)
+    total = (f'Total ({count:,} {"sale" if count == 1 else "sales"})', '', '', '', '', gross, share)
+    return SalesExport(scope, datetime.now(UTC), headings, rows, total, DETAIL_KINDS)
 
 
 def _safe_csv_cell(value):
@@ -79,10 +147,18 @@ def sales_csv_response(report, *, excel_compatible=True):
         f'ID {scope.sponsor_id}' if scope.sponsor_id else 'All sponsors',
         f'ID {scope.driver_id}' if scope.driver_id else 'All drivers',
         report.generated_at.isoformat(timespec='seconds'),
+        report.date_range,
     )
     writer = csv.writer(response)
     writer.writerow(
-        (*report.headings, 'Report name', 'Sponsor filter', 'Driver filter', 'Generated (UTC)')
+        (
+            *report.headings,
+            'Report name',
+            'Sponsor filter',
+            'Driver filter',
+            'Generated (UTC)',
+            'Date range',
+        )
     )
     for row in report.rows:
         writer.writerow(_safe_csv_cell(value) for value in (*row, *metadata))
@@ -101,15 +177,14 @@ def sales_xlsx_response(report):
         header = workbook.add_format({'bold': True, 'bg_color': '#E1EFE8'})
         bold = workbook.add_format({'bold': True})
         formats = [
-            workbook.add_format({'num_format': code})
-            for code in ('#,##0', '"$"#,##0.00', '"$"#,##0.0000')
+            workbook.add_format({'num_format': XLSX_FORMATS[kind]}) for kind in report.numeric_kinds
         ]
         total_formats = [
-            workbook.add_format({'bold': True, 'num_format': code})
-            for code in ('#,##0', '"$"#,##0.00', '"$"#,##0.0000')
+            workbook.add_format({'bold': True, 'num_format': XLSX_FORMATS[kind]})
+            for kind in report.numeric_kinds
         ]
         date = workbook.add_format({'num_format': 'yyyy-mm-dd hh:mm:ss'})
-        numeric_start = len(report.headings) - 3
+        numeric_start = report.label_count
         sheet.set_column(0, numeric_start - 1, 28)
         sheet.set_column(numeric_start, len(report.headings) - 1, 23)
         sheet.write_string(0, 0, report.title, bold)
@@ -124,6 +199,8 @@ def sales_xlsx_response(report):
             sheet.write_string(
                 3, 1, f'ID {report.scope.driver_id}' if report.scope.driver_id else 'All drivers'
             )
+        sheet.write_string(4, 0, 'Dates')
+        sheet.write_string(4, 1, report.date_range)
         header_row = 5
         sheet.write_row(header_row, 0, report.headings, header)
         sheet.freeze_panes(header_row + 1, 0)

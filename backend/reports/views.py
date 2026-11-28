@@ -18,16 +18,37 @@ from .exports import (
 )
 from .print_exports import sales_html_response, sales_pdf_response
 from .services import (
+    VIEW_DETAIL,
     parse_sales_report_scope,
     report_options,
+    sales_report_detail_queryset,
     sales_report_queryset,
     sales_report_summary,
 )
+
+# Filters shared by the report and its export.
+SCOPE_PARAMS = {'group_by', 'sponsor_id', 'driver_id', 'view', 'start_date', 'end_date'}
 
 
 def _money(value, places):
     quantum = Decimal('1').scaleb(-places)
     return format(Decimal(value).quantize(quantum), f'.{places}f')
+
+
+def _detail_row(row):
+    return {
+        'id': row['id'],
+        'reference': row['reference'],
+        'completed_at': row['completed_at'].isoformat(),
+        'gross_sales_usd': _money(row['gross_amount_usd'], 2),
+        'project_share_usd': _money(row['project_share_usd'], 4),
+        'sponsor': {'id': row['sponsor_id'], 'name': row['sponsor__name']},
+        'driver': {
+            'id': row['driver_id'],
+            'name': row['driver__name'],
+            'username': row['driver__user__username'],
+        },
+    }
 
 
 class ReportPagination(PageNumberPagination):
@@ -43,12 +64,7 @@ class AdminReportView(APIView):
 @method_decorator(never_cache, name='dispatch')
 class SalesReportExportView(AdminReportView):
     def get(self, request):
-        unknown = request.query_params.keys() - {
-            'group_by',
-            'sponsor_id',
-            'driver_id',
-            'file_format',
-        }
+        unknown = request.query_params.keys() - SCOPE_PARAMS - {'file_format'}
         if unknown:
             raise ValidationError(
                 {key: 'This query parameter is not supported.' for key in sorted(unknown)}
@@ -103,24 +119,22 @@ class SalesReportOptionsView(AdminReportView):
 @method_decorator(never_cache, name='dispatch')
 class SalesReportView(AdminReportView):
     def get(self, request):
-        unknown = request.query_params.keys() - {
-            'group_by',
-            'sponsor_id',
-            'driver_id',
-            'page',
-            'page_size',
-        }
+        unknown = request.query_params.keys() - SCOPE_PARAMS - {'page', 'page_size'}
         if unknown:
             raise ValidationError(
                 {key: 'This query parameter is not supported.' for key in sorted(unknown)}
             )
         scope = parse_sales_report_scope(request.query_params)
         summary = sales_report_summary(scope)
-        rows = sales_report_queryset(scope)
+        detail = scope.view == VIEW_DETAIL
+        rows = sales_report_detail_queryset(scope) if detail else sales_report_queryset(scope)
         paginator = ReportPagination()
         page = paginator.paginate_queryset(rows, request, view=self)
         results = []
         for row in page:
+            if detail:
+                results.append(_detail_row(row))
+                continue
             result = {
                 'sale_count': row['sale_count'],
                 'gross_sales_usd': _money(row['gross_sales_usd'], 2),
@@ -154,6 +168,9 @@ class SalesReportView(AdminReportView):
                     'group_by': scope.group_by,
                     'sponsor_id': scope.sponsor_id,
                     'driver_id': scope.driver_id,
+                    'view': scope.view,
+                    'start_date': scope.start_date.isoformat() if scope.start_date else None,
+                    'end_date': scope.end_date.isoformat() if scope.end_date else None,
                 },
                 'summary': {
                     'sale_count': summary['sale_count'],

@@ -9,32 +9,44 @@ from reportlab.lib.pagesizes import landscape, letter
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle
 
-from .services import GROUP_DRIVER
+from .services import GROUP_DRIVER, VIEW_DETAIL
+
+DISPLAY_FORMATS = {'count': '{:,}', 'usd2': '{:,.2f}', 'usd4': '{:,.4f}'}
 
 
 def _print_context(report):
+    labels = report.label_count
+
     def display_row(row):
-        count, gross, share = row[-3:]
-        return (*row[:-3], f'{count:,}', f'{gross:,.2f}', f'{share:,.4f}')
+        numbers = (
+            DISPLAY_FORMATS[kind].format(value)
+            for kind, value in zip(report.numeric_kinds, row[labels:], strict=True)
+        )
+        return (*row[:labels], *numbers)
 
     scope = report.scope
     first_row = report.rows[0] if report.rows else None
+    detail = scope.view == VIEW_DETAIL
+    # Where the sponsor and driver names sit in a row of this view.
+    sponsor_column, driver_column = (2, 3) if detail else (0, 1)
     sponsor = 'All sponsors'
     if scope.sponsor_id:
-        sponsor = first_row[0] if first_row else f'ID {scope.sponsor_id}'
+        sponsor = first_row[sponsor_column] if first_row else f'ID {scope.sponsor_id}'
     filters = [('Sponsor', sponsor)]
-    if scope.group_by == GROUP_DRIVER:
+    if scope.group_by == GROUP_DRIVER or scope.driver_id:
         driver = 'All drivers'
         if scope.driver_id:
-            driver = first_row[1] if first_row else f'ID {scope.driver_id}'
+            driver = first_row[driver_column] if first_row else f'ID {scope.driver_id}'
         filters.append(('Driver', driver))
+    filters.append(('Dates', report.date_range))
 
     return {
         'title': report.title,
         'generated': report.generated_at.strftime('%Y-%m-%d %H:%M:%S UTC'),
         'filters': filters,
         'headings': report.headings,
-        'label_count': len(report.headings) - 3,
+        'label_count': labels,
+        'caption': 'Completed sales' if detail else 'Completed sales by group',
         'rows': [display_row(row) for row in report.rows],
         'total': display_row(report.total),
     }
@@ -53,9 +65,10 @@ def sales_pdf_response(report):
     context = _print_context(report)
     output = BytesIO()
     by_driver = report.scope.group_by == GROUP_DRIVER
+    detail = report.scope.view == VIEW_DETAIL
     document = SimpleDocTemplate(
         output,
-        pagesize=landscape(letter) if by_driver else letter,
+        pagesize=landscape(letter) if by_driver or detail else letter,
         title=report.title,
         leftMargin=36,
         rightMargin=36,
@@ -81,7 +94,12 @@ def sales_pdf_response(report):
                 for column, value in enumerate(values)
             ]
         )
-    widths = (0.21, 0.18, 0.16, 0.13, 0.16, 0.16) if by_driver else (0.44, 0.16, 0.20, 0.20)
+    if detail:
+        widths = (0.13, 0.16, 0.17, 0.15, 0.13, 0.13, 0.13)
+    elif by_driver:
+        widths = (0.21, 0.18, 0.16, 0.13, 0.16, 0.16)
+    else:
+        widths = (0.44, 0.16, 0.20, 0.20)
     table = LongTable(
         table_rows,
         colWidths=[document.width * fraction for fraction in widths],
