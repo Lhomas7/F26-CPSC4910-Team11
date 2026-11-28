@@ -6,6 +6,7 @@ from django.utils import timezone
 from rest_framework.exceptions import APIException
 from accounts.services.notify import notify_drivers_of_new_product
 
+from catalog.content_policy import ProductNotGeneralAudience
 from catalog.fake_store import get_product
 from catalog.models import CatalogProduct
 
@@ -49,7 +50,15 @@ def refresh_provider_product(*, product_id, user=None):
         scope = sponsor_catalog_scope(user)
         queryset = scope.restrict(queryset)
     product = get_object_or_404(queryset, pk=product_id)
-    details = get_product(int(product.external_product_id))
+    try:
+        details = get_product(int(product.external_product_id))
+    except ProductNotGeneralAudience:
+        # The provider changed it into something unsuitable: stop drivers from
+        # buying it, keep the sponsor's copy so they can decide to delete it.
+        queryset.filter(pk=product.pk, is_available=True).update(
+            is_available=False, updated_at=timezone.now()
+        )
+        raise
     with transaction.atomic():
         product = get_object_or_404(queryset.select_for_update(), pk=product_id)
         for field in ('name', 'description', 'image_url', 'price_usd'):

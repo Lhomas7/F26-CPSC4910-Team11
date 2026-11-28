@@ -30,7 +30,7 @@ class CommerceIntegrationTests(APITestCase):
 
     @patch('catalog.fake_store.ProductProviderClient')
     def test_provider_import_refresh_review_checkout_recovery_and_report(self, provider):
-        sample = {'id': 7, 'title': 'Travel Bag', 'description': 'Travel essentials',
+        sample = {'id': 7, 'title': 'Travel Bag', 'category': "men's clothing", 'description': 'Travel essentials',
                   'price': 24.95, 'image': 'https://fakestoreapi.com/img/bag.jpg'}
         provider.return_value.get_json.return_value = sample
         self.client.force_authenticate(self.sponsor)
