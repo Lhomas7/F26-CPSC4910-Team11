@@ -6,6 +6,7 @@ import { useAuth } from 'auth/AuthContext';
 import StatePanel from 'components/feedback/StatePanel';
 import useApiRequest from 'hooks/useApiRequest';
 import OrganizationForm from '../components/OrganizationForm';
+import PricingPanel from '../components/PricingPanel';
 import TeamPanel from '../components/TeamPanel';
 import '../Organization.css';
 
@@ -68,7 +69,7 @@ export default function OrganizationPage() {
 
   const title = isSponsor ? 'Organization' : 'Sponsor info';
   const subtitle = isSponsor
-    ? 'Keep your details current and manage your sponsor team'
+    ? 'Keep your details current, set your point exchange rate, and manage your sponsor team'
     : 'Learn more about the sponsor you are shopping with';
 
   return (
@@ -92,6 +93,7 @@ export default function OrganizationPage() {
         {organization && isSponsor && (
           <>
             <OrganizationForm organization={organization} onSaved={setData} />
+            <PricingPanel />
             <TeamPanel />
           </>
         )}

@@ -14,6 +14,7 @@ from ..models import SponsorCompany
 from ..permissions import DriverOrSponsor, MFAEnrolled, SponsorAccount
 from ..serializers import (
     SponsorOrganizationSerializer,
+    SponsorPricingSerializer,
     SponsorTeamMemberSerializer,
     SponsorTeamMemberStatusSerializer,
 )
@@ -69,6 +70,34 @@ class SponsorOrganizationView(APIView):
         )
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        return Response(serializer.data)
+
+
+@method_decorator(never_cache, name='dispatch')
+class SponsorPricingView(APIView):
+    """The sponsor's own point exchange rate: how many points one US dollar costs.
+
+    Catalog point prices are derived from it at read time, so a change applies
+    to every product at once. Drivers see the rate only through the catalog.
+    """
+
+    permission_classes = [IsAuthenticated, SponsorAccount, MFAEnrolled]
+
+    def get(self, request):
+        return Response(SponsorPricingSerializer(request.user.sponsor_account.company).data)
+
+    def patch(self, request):
+        refuse_while_viewing_as(request, 'changing the point exchange rate')
+        company = request.user.sponsor_account.company
+        serializer = SponsorPricingSerializer(company, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        logger.info(
+            'Sponsor user %s set company %s to %s points per dollar.',
+            request.user.pk,
+            company.pk,
+            company.points_per_dollar,
+        )
         return Response(serializer.data)
 
 

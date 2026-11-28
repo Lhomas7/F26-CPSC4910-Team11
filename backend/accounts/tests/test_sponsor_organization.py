@@ -271,3 +271,80 @@ class SponsorTeamTests(APITestCase):
         create_driver(user=driver, name='Some Driver', sponsor=self.company)
         self.client.force_authenticate(driver)
         self.assertEqual(self.client.get(self.list_url).status_code, status.HTTP_403_FORBIDDEN)
+
+
+class SponsorPricingTests(APITestCase):
+    url = reverse('accounts:sponsor-organization-pricing')
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.company = SponsorCompany.objects.create(name='Palmetto Freight', points_per_dollar=100)
+        cls.other = SponsorCompany.objects.create(name='Blue Ridge Haulers', points_per_dollar=50)
+        cls.sponsor = make_sponsor('dana.sponsor', cls.company)
+        cls.driver_user = get_user_model().objects.create_user(
+            username='marcus.driver', password=PASSWORD
+        )
+        create_driver(
+            user=cls.driver_user, name='Marcus Alvarez', sponsor=cls.company, status='approved'
+        )
+
+    def test_sponsor_reads_and_changes_their_own_rate(self):
+        self.client.force_authenticate(self.sponsor)
+        self.assertEqual(self.client.get(self.url).json(), {'points_per_dollar': 100})
+
+        response = self.client.patch(self.url, {'points_per_dollar': 250}, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json(), {'points_per_dollar': 250})
+        self.company.refresh_from_db()
+        self.other.refresh_from_db()
+        self.assertEqual(self.company.points_per_dollar, 250)
+        self.assertEqual(self.other.points_per_dollar, 50)
+
+    def test_the_new_rate_prices_the_catalog(self):
+        self.client.force_authenticate(self.sponsor)
+        self.client.patch(self.url, {'points_per_dollar': 7}, format='json')
+
+        catalog = self.client.get(reverse('catalog:browse')).json()
+
+        self.assertEqual(catalog['pricing']['points_per_dollar'], 7)
+
+    def test_rate_must_be_a_whole_number_in_range(self):
+        self.client.force_authenticate(self.sponsor)
+        for value in (0, -5, 100001, 'abc', 2.5, None):
+            with self.subTest(value=value):
+                response = self.client.patch(self.url, {'points_per_dollar': value}, format='json')
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn('points_per_dollar', response.json())
+        self.company.refresh_from_db()
+        self.assertEqual(self.company.points_per_dollar, 100)
+
+    def test_drivers_and_anonymous_users_are_refused(self):
+        self.assertIn(
+            self.client.get(self.url).status_code,
+            {status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN},
+        )
+        self.client.force_authenticate(self.driver_user)
+        self.assertEqual(self.client.get(self.url).status_code, status.HTTP_403_FORBIDDEN)
+        response = self.client.patch(self.url, {'points_per_dollar': 1}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.company.refresh_from_db()
+        self.assertEqual(self.company.points_per_dollar, 100)
+
+    def test_admin_viewing_as_the_sponsor_cannot_change_the_rate(self):
+        admin = get_user_model().objects.create_user(username='pricing.admin', is_staff=True)
+        enroll_totp(admin)
+        self.client.force_login(admin)
+        started = self.client.post(
+            reverse('accounts:admin-impersonation-start', args=[self.sponsor.pk])
+        )
+        self.assertEqual(started.status_code, status.HTTP_200_OK)
+
+        self.assertEqual(self.client.get(self.url).status_code, status.HTTP_200_OK)
+        response = self.client.patch(
+            self.url, {'points_per_dollar': 1}, content_type='application/json'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.company.refresh_from_db()
+        self.assertEqual(self.company.points_per_dollar, 100)
