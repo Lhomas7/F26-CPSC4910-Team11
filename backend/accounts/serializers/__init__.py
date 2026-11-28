@@ -1,7 +1,3 @@
-from .admin_password_reset import (
-    AdminPasswordResetConfirmSerializer,
-    AdminPasswordResetRequestSerializer,
-)
 from .admin_users import (
     AdminAccountDetailSerializer,
     AdminDriverDetailSerializer,
@@ -53,8 +49,6 @@ from .sponsor_organization import (
 )
 
 __all__ = [
-    'AdminPasswordResetConfirmSerializer',
-    'AdminPasswordResetRequestSerializer',
     'AdminAccountDetailSerializer',
     'AdminDriverDetailSerializer',
     'AdminDriverSponsorAssignSerializer',

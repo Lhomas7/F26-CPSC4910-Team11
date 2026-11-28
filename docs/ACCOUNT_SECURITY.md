@@ -95,21 +95,21 @@ automatically ended session does not add a second terminal event. These are
 request-based records, not a guarantee of deduplication between simultaneous
 requests; a database-backed session identity would be needed for that guarantee.
 
-## Administrator password reset
+## Administrator passwords
 
-Admins are excluded from the public "Forgot password" email flow. Instead:
+Administrator passwords are changed only inside the signed-in web app. There is no emailed
+reset link for an administrator: the public "Forgot password" flow ignores admin accounts
+and refuses admin links, so a compromised inbox can never reach a privileged account.
 
-1. Another admin (signed in, MFA enrolled) opens the target's account page, enters their
-   own password and chooses **Send reset link**
-   (`POST /api/admin/admins/<id>/password-reset/`). They cannot reset themselves, never
-   see the link, and cannot do it while viewing as another user.
-2. The target gets an email with a link that lasts 15 minutes
-   (`ADMIN_PASSWORD_RESET_TIMEOUT_SECONDS`), is single-use, and does not work at the
-   ordinary reset endpoint (nor the other way round).
-3. On `/admin-reset-password/<uid>/<token>` the target must also give an authenticator
-   or backup code before choosing a new password. Wrong codes count toward the lockout.
-4. Completing it ends all sessions, forgets trusted devices, emails the target, and
-   writes an `AdminPasswordResetEvent` (visible read-only in Django admin).
-
-An admin with no authenticator or backup codes is reset on the server:
-`python manage.py changepassword <username>`.
+- **Their own:** administrators use the same **Password** panel on the Account page as every
+  other user (`POST /api/change-password/`, current password required).
+- **Another user's:** on a driver, sponsor, or other administrator's account page, an
+  MFA-enrolled admin chooses **Set a new password**, enters the new password twice and their
+  own password (`POST /api/admin/users/<id>/set-password/`). The new password follows the
+  normal policy and history rules. It cannot target the admin's own account or be used while
+  viewing as another user. Setting it ends the target's sessions, forgets their trusted
+  devices, emails and notifies the target, and writes an `AdminPasswordResetEvent` with
+  action `admin_set`, the admin, and the IP address (visible read-only in Django admin).
+- **Locked out entirely:** an administrator who cannot sign in and has no other
+  administrator available is reset on the server with
+  `python manage.py changepassword <username>`.

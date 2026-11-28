@@ -321,3 +321,14 @@
   color: var(--ink-2);
   font-size: 0.875rem;
 }
+
+.set-password-field {
+  display: grid;
+  gap: 0.3rem;
+  margin-bottom: 0.75rem;
+}
+
+.set-password-error {
+  color: var(--danger-ink);
+  font-size: 0.78rem;
+}

@@ -404,8 +404,8 @@ class PasswordResetConfirmView(AnonymousAPIView):
         user = user_from_uid(uid) if isinstance(uid, str) else None
         if (
             user is None
-            # Administrators reset through the separate, stricter admin flow
-            # (services/admin_password_reset.py); a link for one is never honored here.
+            # Administrators never reset by email: their passwords change only
+            # inside the signed-in app, so a link for one is never honored here.
             or user.is_staff
             or user.is_superuser
             or not isinstance(token, str)

@@ -401,6 +401,7 @@ class AdminPasswordResetEvent(models.Model):
         ('requested', 'Requested'),
         ('completed', 'Completed'),
         ('failed', 'Failed second factor'),
+        ('admin_set', 'Set by an administrator'),
     ]
 
     target = models.ForeignKey(

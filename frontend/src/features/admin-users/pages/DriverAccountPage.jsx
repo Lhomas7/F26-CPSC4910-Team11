@@ -9,6 +9,7 @@ import Avatar from 'components/primitives/Avatar';
 import ConfirmPasswordDialog from 'components/feedback/ConfirmPasswordDialog';
 import StatePanel from 'components/feedback/StatePanel';
 import DriverSponsorsPanel from '../components/DriverSponsorsPanel';
+import SetPasswordPanel from '../components/SetPasswordPanel';
 import ViewAsConfirmationDialog from '../components/ViewAsConfirmationDialog';
 import '../AdminUsers.css';
 
@@ -354,6 +355,14 @@ export default function DriverAccountPage() {
           organizations={organizations}
           onChanged={(updated) => setData((current) => ({ ...current, account: updated }))}
         />
+        {!editing && (
+          <SetPasswordPanel
+            userId={userId}
+            name={account.display_name}
+            username={account.username}
+            email={account.email}
+          />
+        )}
       </main>
       {confirmingDeactivation && (
         <ConfirmPasswordDialog

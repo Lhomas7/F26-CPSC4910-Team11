@@ -1,6 +1,5 @@
 """Every way a password is set enforces the policy and the reuse history."""
 
-import pyotp
 from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import AdminPasswordChangeForm
 from django.contrib.auth.password_validation import validate_password
@@ -17,8 +16,6 @@ from drivers.testing import create_driver
 from ..input_cleaning import password_requirements
 from ..models import PasswordHistory, SponsorCompany
 from ..password_validation import PASSWORD_HISTORY_DEPTH
-from ..services.admin_password_reset import admin_token_generator
-from ..services.crypto import decrypt_secret
 from .common import enroll_totp
 
 WEAK = 'weakpass'
@@ -157,25 +154,20 @@ class PasswordPathEnforcementTests(APITestCase):
                 )
                 self.assert_password_refused(response, message)
 
-    def test_admin_reset_link(self):
-        uid = urlsafe_base64_encode(force_bytes(self.admin.pk))
-        token = admin_token_generator.make_token(self.admin)
-        totp = pyotp.TOTP(decrypt_secret(self.admin_mfa.totp_secret_encrypted))
-        for password, message in ((WEAK, None), (FIRST, REUSED_MESSAGE)):
+    def test_admin_setting_another_users_password(self):
+        self.client.force_authenticate(self.admin)
+        for password in (WEAK, FIRST):
             with self.subTest(password=password):
                 response = self.client.post(
-                    reverse('accounts:admin-password-reset-confirm'),
+                    reverse('accounts:admin-set-password', args=[self.driver_user.pk]),
                     {
-                        'uid': uid,
-                        'token': token,
-                        'method': 'totp',
-                        'code': totp.now(),
+                        'current_password': FIRST,
                         'password': password,
                         'password_confirm': password,
                     },
                     format='json',
                 )
-                self.assert_password_refused(response, message)
+                self.assert_password_refused(response)
 
     def test_admin_creating_an_account(self):
         self.client.force_authenticate(self.admin)

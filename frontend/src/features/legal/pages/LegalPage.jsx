@@ -235,9 +235,8 @@ export function PrivacyPage() {
           </li>
           <li>
             <strong>Administrative audit information:</strong> when an administrator views the
-            application as another user or sends another administrator a password reset, the
-            administrator and target accounts, role, action, reason where given, time, and IP
-            address.
+            application as another user or sets another user&apos;s password, the administrator and
+            target accounts, role, action, reason where given, time, and IP address.
           </li>
           <li>
             <strong>Technical information:</strong> information ordinarily sent with web requests,

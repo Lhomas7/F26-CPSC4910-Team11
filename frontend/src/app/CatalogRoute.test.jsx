@@ -17,7 +17,6 @@ jest.mock('features/authentication', () => ({
   LoginPage: () => <h1>Sign in</h1>,
   ForgotPasswordPage: () => null,
   ResetPasswordPage: () => null,
-  AdminResetPasswordPage: () => null,
 }));
 
 function renderCatalog(user, loading = false, path = '/catalog') {

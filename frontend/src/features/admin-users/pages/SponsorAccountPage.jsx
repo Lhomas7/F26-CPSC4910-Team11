@@ -9,6 +9,7 @@ import Avatar from 'components/primitives/Avatar';
 import ConfirmPasswordDialog from 'components/feedback/ConfirmPasswordDialog';
 import StatePanel from 'components/feedback/StatePanel';
 import { fullName } from 'utils/names';
+import SetPasswordPanel from '../components/SetPasswordPanel';
 import ViewAsConfirmationDialog from '../components/ViewAsConfirmationDialog';
 import '../AdminUsers.css';
 
@@ -363,6 +364,14 @@ export default function SponsorAccountPage() {
             </form>
           )}
         </section>
+        {!editing && (
+          <SetPasswordPanel
+            userId={userId}
+            name={name}
+            username={account.username}
+            email={account.email}
+          />
+        )}
       </main>
       {confirmingDeactivation && (
         <ConfirmPasswordDialog

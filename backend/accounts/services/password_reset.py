@@ -21,8 +21,9 @@ def find_resettable_users(email):
     by email. Admin accounts (is_staff/is_superuser) are deliberately excluded:
     a compromised inbox must not be able to reach a privileged account this way,
     the same reasoning that already restricts admin MFA to the authenticator app
-    only (see ROLE_MFA_CONFIG). An admin's password is reset by another admin
-    through the Django admin, or via `manage.py changepassword` on the server."""
+    only (see ROLE_MFA_CONFIG). An admin's password changes only inside the
+    signed-in app: on their own Account page, or set by another administrator
+    (AdminSetPasswordView). `manage.py changepassword` remains the server fallback."""
     users = get_user_model().objects.filter(email__iexact=email, is_active=True)
     return [
         user
