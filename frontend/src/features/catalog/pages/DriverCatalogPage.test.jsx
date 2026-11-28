@@ -465,3 +465,26 @@ test('a driver search with no matches offers to clear it instead of claiming no 
   expect(await screen.findByRole('heading', { name: product.name })).toBeInTheDocument();
   expect(screen.getByLabelText('Current location')).toHaveTextContent(/^\/catalog$/);
 });
+
+test('drivers can show only rewards that are in stock', async () => {
+  const outOfStock = { ...product, id: 3, name: 'Insulated Mug', is_available: false };
+  getCatalog.mockImplementation(async (page, filters = {}) =>
+    filters.availability === 'available'
+      ? response()
+      : response({ results: [product, outOfStock], count: 2 }),
+  );
+  renderPage();
+  expect(await screen.findByRole('heading', { name: 'Insulated Mug' })).toBeInTheDocument();
+
+  fireEvent.click(
+    within(screen.getByRole('group', { name: 'Filter by availability' })).getByRole('button', {
+      name: 'Available',
+    }),
+  );
+
+  await waitFor(() =>
+    expect(screen.queryByRole('heading', { name: 'Insulated Mug' })).not.toBeInTheDocument(),
+  );
+  expect(getCatalog).toHaveBeenLastCalledWith(1, { availability: 'available' });
+  expect(screen.getByText('1 available reward')).toBeInTheDocument();
+});

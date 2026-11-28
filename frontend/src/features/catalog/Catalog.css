@@ -69,6 +69,12 @@
   transform: translateY(-50%);
 }
 
+.catalog-availability {
+  display: flex;
+  flex-shrink: 0;
+  gap: 0.35rem;
+}
+
 .catalog-count {
   color: var(--ink-2);
   font-size: 0.8rem;
@@ -204,6 +210,11 @@
 
   .catalog-search {
     max-width: none;
+  }
+
+  .catalog-availability {
+    flex: 1 1 100%;
+    overflow-x: auto;
   }
 
   .catalog-toolbar .button {

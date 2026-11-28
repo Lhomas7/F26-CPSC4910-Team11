@@ -7,7 +7,9 @@ from catalog.models import CatalogProduct
 from drivers.testing import create_driver
 
 
-class CatalogSearchTests(APITestCase):
+class CatalogFilterTestData(APITestCase):
+    """One organization's catalog with in-stock and out-of-stock products."""
+
     url = reverse('catalog:browse')
 
     @classmethod
@@ -38,6 +40,8 @@ class CatalogSearchTests(APITestCase):
         self.assertEqual(response.status_code, 200, response.data)
         return [product['name'] for product in response.data['results']], response.data['count']
 
+
+class CatalogSearchTests(CatalogFilterTestData):
     def test_search_matches_part_of_the_name_ignoring_case(self):
         self.assertEqual(self.names(q='mUg'), (['Insulated Mug', 'Travel Mug'], 2))
         self.assertEqual(self.names(q='  safety   jacket '), (['Safety Jacket'], 1))
@@ -68,3 +72,28 @@ class CatalogSearchTests(APITestCase):
         response = self.client.get(self.url, {'q': 'mug', 'sponsor': self.other_company.pk})
         self.assertEqual(response.status_code, 400)
         self.assertIn('sponsor', response.data)
+
+
+class CatalogAvailabilityFilterTests(CatalogFilterTestData):
+    """Every catalog can show only in-stock or only out-of-stock products."""
+
+    def test_each_availability_value(self):
+        self.assertEqual(self.names(availability='available'), (['Safety Jacket', 'Travel Mug'], 2))
+        self.assertEqual(self.names(availability='unavailable'), (['Insulated Mug'], 1))
+        self.assertEqual(self.names(availability='')[1], 3)
+
+    def test_availability_combines_with_search(self):
+        self.assertEqual(self.names(q='mug', availability='available'), (['Travel Mug'], 1))
+        self.assertEqual(self.names(q='jacket', availability='unavailable'), ([], 0))
+
+    def test_an_unknown_availability_is_rejected(self):
+        for value in ('yes', 'in_stock', 'true'):
+            with self.subTest(value=value):
+                response = self.client.get(self.url, {'availability': value})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('availability', response.data)
+
+    def test_drivers_filter_only_their_sponsors_catalog(self):
+        self.client.force_authenticate(self.driver_user)
+        self.assertEqual(self.names(availability='unavailable'), (['Insulated Mug'], 1))
+        self.assertEqual(self.names(availability='available')[1], 2)

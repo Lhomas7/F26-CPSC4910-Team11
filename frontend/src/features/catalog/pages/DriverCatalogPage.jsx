@@ -12,7 +12,7 @@ import ProductCard from '../components/ProductCard';
 import ProductGrid from '../components/ProductGrid';
 import useCatalogPage from '../hooks/useCatalogPage';
 import useCatalogPagination from '../hooks/useCatalogPagination';
-import useCatalogSearch from '../hooks/useCatalogSearch';
+import useCatalogFilters from '../hooks/useCatalogFilters';
 import '../Catalog.css';
 
 const numbers = new Intl.NumberFormat('en-US');
@@ -20,9 +20,10 @@ const numbers = new Intl.NumberFormat('en-US');
 export default function DriverCatalogPage() {
   const cart = useCart();
   const { page, changePage, recoverPage } = useCatalogPagination();
-  const search = useCatalogSearch();
+  const search = useCatalogFilters();
   const { data, setData, status, error: loadError, reload } = useCatalogPage(page, recoverPage, {
     q: search.q,
+    availability: search.availability,
   });
   const [accessError, setAccessError] = useState(null);
   const cartFooter = useDriverProductFooter();
@@ -150,7 +151,7 @@ export default function DriverCatalogPage() {
                   ))}
                 </ProductGrid>
               </section>
-            ) : search.q ? (
+            ) : search.active ? (
               <CatalogNoMatches search={search} noun="reward" />
             ) : (
               <StatePanel title="No rewards yet">

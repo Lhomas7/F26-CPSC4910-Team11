@@ -47,14 +47,15 @@ function readCatalog(data) {
  * Ownership is resolved by the server, not accepted as a sponsor ID here.
  * Unconfigured point_cost/can_afford values are null, never zero/false defaults.
  */
-export function getCatalog(page = 1, { q = '' } = {}) {
+export function getCatalog(page = 1, { q = '', availability = '' } = {}) {
   if (!Number.isSafeInteger(page) || page < 1) {
     throw new RangeError('Catalog page must be a positive whole number.');
   }
-  // Sponsors can narrow their catalog by name; drivers never send filters.
+  // Filters only narrow the caller's own catalog; the server decides whose it is.
   const params = new URLSearchParams();
   if (page !== 1) params.set('page', String(page));
   if (q.trim()) params.set('q', q.trim());
+  if (availability) params.set('availability', availability);
   const query = params.toString();
   return request(`/catalog/${query ? `?${query}` : ''}`)
     .then(readJson)

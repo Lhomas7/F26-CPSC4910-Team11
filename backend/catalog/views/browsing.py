@@ -13,11 +13,19 @@ from catalog.services import browse_catalog
 MAX_SEARCH_LENGTH = 100
 # Filters only narrow the catalog browse_catalog() already scoped to the
 # caller's organization; none of them can choose which organization.
-ALLOWED_PARAMS = {'page', 'page_size', 'q'}
+ALLOWED_PARAMS = {'page', 'page_size', 'q', 'availability'}
+AVAILABILITY_FILTERS = {'available': True, 'unavailable': False}
 
 
 def filter_catalog_products(products, params):
-    """Narrow a catalog by product name, before it is paged."""
+    """Narrow a catalog by product name and availability, before it is paged."""
+    availability = params.get('availability', '').strip()
+    if availability and availability not in AVAILABILITY_FILTERS:
+        raise ValidationError(
+            {'availability': 'Choose available or unavailable, or leave it blank for all.'}
+        )
+    if availability:
+        products = products.filter(is_available=AVAILABILITY_FILTERS[availability])
     query = ' '.join(params.get('q', '').split())
     if len(query) > MAX_SEARCH_LENGTH:
         raise ValidationError(

@@ -14,7 +14,7 @@ import ProductGrid from '../components/ProductGrid';
 import ProviderRefreshControl from '../components/ProviderRefreshControl';
 import useCatalogPage from '../hooks/useCatalogPage';
 import useCatalogPagination from '../hooks/useCatalogPagination';
-import useCatalogSearch from '../hooks/useCatalogSearch';
+import useCatalogFilters from '../hooks/useCatalogFilters';
 import CatalogSkeleton from '../components/CatalogSkeleton';
 import { withConfirmedAvailability } from '../utils/availability';
 import '../Catalog.css';
@@ -47,9 +47,10 @@ export default function SponsorCatalogPage({ identity }) {
     if (createdNotice) noticeRef.current?.focus();
   }, [createdNotice]);
   const { page, changePage, recoverPage } = useCatalogPagination();
-  const search = useCatalogSearch();
+  const search = useCatalogFilters();
   const { data, status, error: loadError, reload } = useCatalogPage(page, recoverPage, {
     q: search.q,
+    availability: search.availability,
   });
   const [accessError, setAccessError] = useState(null);
   const [deletedNotice, setDeletedNotice] = useState('');
@@ -249,7 +250,7 @@ export default function SponsorCatalogPage({ identity }) {
                   })}
                 </ProductGrid>
               </section>
-            ) : search.q ? (
+            ) : search.active ? (
               <CatalogNoMatches search={search} />
             ) : (
               <StatePanel title="No products yet">

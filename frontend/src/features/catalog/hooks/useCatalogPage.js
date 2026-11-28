@@ -3,13 +3,17 @@ import { useCallback, useEffect, useRef } from 'react';
 import { getCatalog } from 'api/catalog';
 import useApiRequest from 'hooks/useApiRequest';
 
-export default function useCatalogPage(page, onRecovered, { q = '' } = {}) {
+export default function useCatalogPage(page, onRecovered, { q = '', availability = '' } = {}) {
   const recovered = useRef(null);
   const requestVersion = useRef(0);
   const request = useCallback(async () => {
     const version = ++requestVersion.current;
-    // Only a sponsor's search sends filters, so drivers' requests are unchanged.
-    const load = (target) => (q ? getCatalog(target, { q }) : getCatalog(target));
+    // Send filters only when one is active, so an unfiltered read is unchanged.
+    const filters = Object.fromEntries(
+      Object.entries({ q, availability }).filter(([, value]) => value),
+    );
+    const load = (target) =>
+      Object.keys(filters).length ? getCatalog(target, filters) : getCatalog(target);
     // A recovered page-1 response can serve the URL replacement too. Do not
     // refetch it or turn an out-of-range page into a request/recovery loop.
     if (page === 1 && recovered.current) {
@@ -31,7 +35,7 @@ export default function useCatalogPage(page, onRecovered, { q = '' } = {}) {
       if (version === requestVersion.current) recovered.current = data;
       return data;
     }
-  }, [page, q]);
+  }, [page, q, availability]);
   const state = useApiRequest(request);
 
   useEffect(() => {
