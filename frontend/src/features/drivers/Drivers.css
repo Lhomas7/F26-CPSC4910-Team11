@@ -203,6 +203,26 @@
   overflow-wrap: anywhere;
 }
 
+.driver-card-contact {
+  display: grid;
+  font-size: 0.78rem;
+  gap: 0.15rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.driver-card-contact a {
+  /* Sit above the whole-card link so email and phone stay clickable. */
+  position: relative;
+  z-index: 1;
+  overflow-wrap: anywhere;
+}
+
+.driver-card-contact .is-empty {
+  color: var(--ink-3);
+}
+
 .driver-card-balance {
   align-items: baseline;
   border-top: 1px dashed var(--line);

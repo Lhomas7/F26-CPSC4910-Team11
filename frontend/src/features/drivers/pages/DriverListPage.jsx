@@ -275,6 +275,21 @@ export default function DriverListPage() {
                       </span>
                     </div>
                   </div>
+                  <ul className="driver-card-contact" aria-label={`Contact ${driver.name}`}>
+                    {driver.email && (
+                      <li>
+                        <a href={`mailto:${driver.email}`}>{driver.email}</a>
+                      </li>
+                    )}
+                    {driver.phone_number && (
+                      <li>
+                        <a href={`tel:${driver.phone_number}`}>{driver.phone_number}</a>
+                      </li>
+                    )}
+                    {!driver.email && !driver.phone_number && (
+                      <li className="is-empty">No contact info</li>
+                    )}
+                  </ul>
                   <div className="driver-card-balance">
                     <span>Point balance</span>
                     <strong>

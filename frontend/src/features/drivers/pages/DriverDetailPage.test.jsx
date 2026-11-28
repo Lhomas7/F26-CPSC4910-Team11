@@ -224,7 +224,7 @@ test('edits driver details and shows only the changed fields being sent', async 
   renderDetail();
 
   const details = await screen.findByRole('region', { name: 'Driver details' });
-  expect(within(details).getAllByText('Not recorded')).toHaveLength(4);
+  expect(within(details).getAllByText('Not recorded')).toHaveLength(5);
   fireEvent.click(within(details).getByRole('button', { name: 'Edit details' }));
 
   const dialog = await screen.findByRole('dialog', { name: 'Edit Jamie Rivera' });
@@ -326,4 +326,23 @@ test('labels reward purchases and explains they cannot be undone', async () => {
   expect(
     screen.getByRole('button', { name: 'Undo deduction of 10 points: Late log' }),
   ).toBeInTheDocument();
+});
+
+test("shows the driver's email and phone in their details", async () => {
+  api.getDriver.mockResolvedValue({
+    ...driver,
+    email: 'jamie@example.com',
+    phone_number: '+18645550123',
+  });
+  renderDetail();
+
+  const details = await screen.findByRole('region', { name: 'Driver details' });
+  expect(within(details).getByRole('link', { name: 'jamie@example.com' })).toHaveAttribute(
+    'href',
+    'mailto:jamie@example.com',
+  );
+  expect(within(details).getByRole('link', { name: '+18645550123' })).toHaveAttribute(
+    'href',
+    'tel:+18645550123',
+  );
 });

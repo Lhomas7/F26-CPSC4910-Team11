@@ -25,6 +25,8 @@ class DriverSerializer(serializers.ModelSerializer):
     """
 
     username = serializers.CharField(source='user.username', read_only=True)
+    # Contact details so the driver's own sponsors can reach them.
+    email = serializers.EmailField(source='user.email', read_only=True)
     sponsor = serializers.SerializerMethodField()
     sponsor_name = serializers.SerializerMethodField()
     status = serializers.CharField(source='membership_status', read_only=True)
@@ -41,6 +43,7 @@ class DriverSerializer(serializers.ModelSerializer):
             'user',
             'username',
             'name',
+            'email',
             'phone_number',
             'sponsor',
             'sponsor_name',

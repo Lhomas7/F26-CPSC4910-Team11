@@ -386,6 +386,7 @@ const hireDateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', t
 function DriverDetailsCard({ driver, onEdit }) {
   const hireDate = driver.hire_date ? new Date(`${driver.hire_date}T00:00:00Z`) : null;
   const rows = [
+    ['Email', driver.email && <a href={`mailto:${driver.email}`}>{driver.email}</a>],
     [
       'Phone',
       driver.phone_number && <a href={`tel:${driver.phone_number}`}>{driver.phone_number}</a>,
@@ -399,7 +400,10 @@ function DriverDetailsCard({ driver, onEdit }) {
       <header>
         <div>
           <h2 id="driver-details-heading">Driver details</h2>
-          <p>Employee ID, vehicle, and hire date are only visible to your organization.</p>
+          <p>
+            Contact info comes from the driver&apos;s account. Employee ID, vehicle, and hire date
+            are only visible to your organization.
+          </p>
         </div>
         <button className="button" type="button" onClick={onEdit}>
           Edit details

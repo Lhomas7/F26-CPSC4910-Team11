@@ -1403,7 +1403,7 @@ class PersonalDataAccessTests(RoleScopedDriverTestData):
         )
         self.assertEqual(points.status_code, status.HTTP_404_NOT_FOUND)
 
-    def test_driver_records_show_the_phone_only_to_the_drivers_own_sponsors(self):
+    def test_contact_details_are_shown_only_to_the_drivers_own_sponsors(self):
         self.approved.phone_number = '+18645550123'
         self.approved.save(update_fields=['phone_number'])
         self.approved.user.email = 'avery@example.com'
@@ -1411,16 +1411,27 @@ class PersonalDataAccessTests(RoleScopedDriverTestData):
         self.client.force_authenticate(self.sponsor_user)
 
         row = self.client.get(self.detail_url(self.approved)).data
+        listed = {
+            driver['id']: driver for driver in self.client.get(reverse('driver-list')).data
+        }[self.approved.pk]
 
-        # The sponsor needs the phone to keep a driver's details current.
-        self.assertEqual(row['phone_number'], '+18645550123')
-        self.assertNotIn('email', row)
-        self.assertNotIn('avery@example.com', str(row))
+        for record in (row, listed):
+            self.assertEqual(record['phone_number'], '+18645550123')
+            self.assertEqual(record['email'], 'avery@example.com')
 
         self.client.force_authenticate(self.other_sponsor_user)
         self.assertEqual(
             self.client.get(self.detail_url(self.approved)).status_code,
             status.HTTP_404_NOT_FOUND,
+        )
+        listed = self.client.get(reverse('driver-list')).data
+        self.assertNotIn('avery@example.com', str(listed))
+        self.assertNotIn('+18645550123', str(listed))
+        # Drivers never read each other's records.
+        self.client.force_authenticate(self.pending.user)
+        self.assertEqual(
+            self.client.get(self.detail_url(self.approved)).status_code,
+            status.HTTP_403_FORBIDDEN,
         )
 
     def test_personal_data_responses_are_never_cached(self):
