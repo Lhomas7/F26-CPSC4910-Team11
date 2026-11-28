@@ -19,11 +19,24 @@ const FILTERS = [
   ['pending', 'Pending', 'Show pending only'],
 ];
 
+const SORTS = {
+  name: ['Name (A–Z)', (a, b) => a.name.localeCompare(b.name)],
+  'points-desc': [
+    'Points (high to low)',
+    (a, b) => Number(b.point_balance || 0) - Number(a.point_balance || 0),
+  ],
+  'points-asc': [
+    'Points (low to high)',
+    (a, b) => Number(a.point_balance || 0) - Number(b.point_balance || 0),
+  ],
+};
+
 export default function DriverListPage() {
   const { user } = useAuth();
   const routeNotice = useLocation().state?.notice;
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [sort, setSort] = useState('name');
   const [notice, setNotice] = useState(routeNotice || '');
 
   const {
@@ -49,14 +62,20 @@ export default function DriverListPage() {
 
   const visibleDrivers = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
-    return (drivers || []).filter(
-      (driver) =>
-        (statusFilter === 'all' || driver.status === statusFilter) &&
-        (!query ||
-          driver.name.toLocaleLowerCase().includes(query) ||
-          driver.username?.toLocaleLowerCase().includes(query)),
+    const [, compare] = SORTS[sort];
+    return (
+      (drivers || [])
+        .filter(
+          (driver) =>
+            (statusFilter === 'all' || driver.status === statusFilter) &&
+            (!query ||
+              driver.name.toLocaleLowerCase().includes(query) ||
+              driver.username?.toLocaleLowerCase().includes(query)),
+        )
+        // Ties fall back to name so the order never jumps around.
+        .sort((a, b) => compare(a, b) || a.name.localeCompare(b.name))
     );
-  }, [drivers, search, statusFilter]);
+  }, [drivers, search, statusFilter, sort]);
 
   const clearFilters = () => {
     setSearch('');
@@ -185,6 +204,20 @@ export default function DriverListPage() {
                     </button>
                   ))}
                 </div>
+                <label className="drivers-sort" htmlFor="driver-sort">
+                  <span>Sort</span>
+                  <select
+                    id="driver-sort"
+                    value={sort}
+                    onChange={(event) => setSort(event.target.value)}
+                  >
+                    {Object.entries(SORTS).map(([value, [label]]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <LinkDriverForm
                   company={user.company}
                   onLinked={handleLinked}

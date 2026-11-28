@@ -68,6 +68,32 @@
   width: 100%;
 }
 
+.drivers-sort {
+  align-items: center;
+  color: var(--ink-2);
+  display: flex;
+  flex: 0 0 auto;
+  font-size: 0.8rem;
+  gap: 0.4rem;
+}
+
+.drivers-sort select {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.85rem;
+  height: var(--drivers-control-height);
+  padding: 0 0.6rem;
+}
+
+.drivers-sort select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  outline: 0;
+}
+
 .drivers-search input:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
