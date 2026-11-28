@@ -4,6 +4,7 @@ import PageHeader from 'app/PageHeader';
 import StatePanel from 'components/feedback/StatePanel';
 import { useCart } from 'features/cart/CartContext';
 import CatalogAccessPanel from '../components/CatalogAccessPanel';
+import CatalogFilters, { CatalogNoMatches } from '../components/CatalogFilters';
 import CatalogPagination from '../components/CatalogPagination';
 import CatalogSkeleton from '../components/CatalogSkeleton';
 import { useDriverProductFooter, useReloadAfterPurchase } from '../components/DriverProductFooter';
@@ -11,6 +12,7 @@ import ProductCard from '../components/ProductCard';
 import ProductGrid from '../components/ProductGrid';
 import useCatalogPage from '../hooks/useCatalogPage';
 import useCatalogPagination from '../hooks/useCatalogPagination';
+import useCatalogFilters from '../hooks/useCatalogFilters';
 import '../Catalog.css';
 
 const numbers = new Intl.NumberFormat('en-US');
@@ -18,7 +20,11 @@ const numbers = new Intl.NumberFormat('en-US');
 export default function DriverCatalogPage() {
   const cart = useCart();
   const { page, changePage, recoverPage } = useCatalogPagination();
-  const { data, setData, status, error: loadError, reload } = useCatalogPage(page, recoverPage);
+  const search = useCatalogFilters();
+  const { data, setData, status, error: loadError, reload } = useCatalogPage(page, recoverPage, {
+    q: search.q,
+    availability: search.availability,
+  });
   const [accessError, setAccessError] = useState(null);
   const cartFooter = useDriverProductFooter();
   useReloadAfterPurchase(reload);
@@ -115,9 +121,7 @@ export default function DriverCatalogPage() {
               {stale && <span className="catalog-balance-stale">May be out of date</span>}
             </section>
             <div className="catalog-toolbar">
-              <p className="catalog-count">
-                {visible.count} {visible.count === 1 ? 'product' : 'products'}
-              </p>
+              <CatalogFilters search={search} count={visible.count} noun="reward" />
               {/* A real read-only refresh action lets Drivers update a balance
                   changed elsewhere without reloading the entire application. */}
               <button className="button" type="button" disabled={busy} onClick={reload}>
@@ -147,6 +151,8 @@ export default function DriverCatalogPage() {
                   ))}
                 </ProductGrid>
               </section>
+            ) : search.active ? (
+              <CatalogNoMatches search={search} noun="reward" />
             ) : (
               <StatePanel title="No rewards yet">
                 <p>Your sponsor hasn’t added any rewards to its catalog yet.</p>

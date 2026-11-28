@@ -9,7 +9,15 @@ jest.mock('api');
 jest.mock('auth/AuthContext');
 
 const drivers = [
-  { id: 4, username: 'jamie.rivera', name: 'Jamie Rivera', status: 'approved', point_balance: 125 },
+  {
+    id: 4,
+    username: 'jamie.rivera',
+    name: 'Jamie Rivera',
+    status: 'approved',
+    point_balance: 125,
+    email: 'jamie@example.com',
+    phone_number: '+18645550123',
+  },
   { id: 8, username: 'morgan.chen', name: 'Morgan Chen', status: 'pending', point_balance: 0 },
 ];
 
@@ -172,4 +180,44 @@ test('displays a route success notice after a completed enrollment change', asyn
   expect(await screen.findByRole('status')).toHaveTextContent(
     'Jamie Rivera was dropped. The reason has been saved.',
   );
+});
+
+test('sorts drivers by point total in either direction', async () => {
+  api.getDrivers.mockResolvedValue([
+    ...drivers,
+    { id: 9, username: 'alex.ito', name: 'Alex Ito', status: 'approved', point_balance: 300 },
+  ]);
+  renderPage();
+  await screen.findByRole('heading', { name: 'Driver directory' });
+  const order = () =>
+    screen.getAllByRole('link', { name: /^View / }).map((link) => link.textContent);
+
+  expect(order()).toEqual(['Alex Ito', 'Jamie Rivera', 'Morgan Chen']);
+
+  fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'points-desc' } });
+  expect(order()).toEqual(['Alex Ito', 'Jamie Rivera', 'Morgan Chen']);
+
+  fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'points-asc' } });
+  expect(order()).toEqual(['Morgan Chen', 'Jamie Rivera', 'Alex Ito']);
+
+  // Sorting applies within the current search and filters.
+  fireEvent.click(screen.getByRole('button', { name: /^Approved 2$/ }));
+  expect(order()).toEqual(['Jamie Rivera', 'Alex Ito']);
+});
+
+test("lists each driver's contact info as email and phone links", async () => {
+  renderPage();
+
+  const jamie = await screen.findByRole('list', { name: 'Contact Jamie Rivera' });
+  expect(within(jamie).getByRole('link', { name: 'jamie@example.com' })).toHaveAttribute(
+    'href',
+    'mailto:jamie@example.com',
+  );
+  expect(within(jamie).getByRole('link', { name: '+18645550123' })).toHaveAttribute(
+    'href',
+    'tel:+18645550123',
+  );
+  expect(
+    within(screen.getByRole('list', { name: 'Contact Morgan Chen' })).getByText('No contact info'),
+  ).toBeInTheDocument();
 });

@@ -1,14 +1,17 @@
 import { useCallback, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
-import { approveDriver, getDriver, getPointHistory } from 'api';
+import { approveDriver, getDriver, getPointHistory, undoPointChange } from 'api';
 import PageHeader from 'app/PageHeader';
+import ConfirmDialog from 'components/feedback/ConfirmDialog';
 import Skeleton from 'components/feedback/Skeleton';
 import StatePanel from 'components/feedback/StatePanel';
 import Avatar from 'components/primitives/Avatar';
 import useApiRequest from 'hooks/useApiRequest';
 import { PointHistoryList } from 'features/points';
 import DriverAlertsPanel from '../components/DriverAlertsPanel';
+import DriverNotesPanel from '../components/DriverNotesPanel';
+import EditDriverDialog from '../components/EditDriverDialog';
 import PointAdjustmentPanel from '../components/PointAdjustmentPanel';
 import RemoveDriverDialog from '../components/RemoveDriverDialog';
 import '../Drivers.css';
@@ -20,6 +23,10 @@ export default function DriverDetailPage() {
   const [saving, setSaving] = useState(false);
   const [approveError, setApproveError] = useState('');
   const [removing, setRemoving] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [undoTarget, setUndoTarget] = useState(null);
+  const [undoingId, setUndoingId] = useState(null);
+  const [undoError, setUndoError] = useState('');
   const [notice, setNotice] = useState('');
 
   const {
@@ -52,6 +59,29 @@ export default function DriverDetailPage() {
     }
   };
 
+  const undo = async () => {
+    const entry = undoTarget;
+    setUndoingId(entry.id);
+    setNotice('');
+    setUndoError('');
+    try {
+      const result = await undoPointChange(entry.id);
+      setDriver((current) => ({ ...current, point_balance: result.balance }));
+      const amount = Math.abs(entry.point_change).toLocaleString();
+      setNotice(
+        entry.point_change > 0
+          ? `The ${amount}-point award was undone and removed from history.`
+          : `The ${amount}-point deduction was undone and the points were returned.`,
+      );
+      await loadHistory();
+    } catch (requestError) {
+      setUndoError(requestError.message || 'The point change could not be undone.');
+    } finally {
+      setUndoTarget(null);
+      setUndoingId(null);
+    }
+  };
+
   const onRemoved = (record) => {
     const done = record.action === 'dropped' ? 'dropped' : 'rejected';
     navigate('/drivers', {
@@ -67,11 +97,14 @@ export default function DriverDetailPage() {
       <PageHeader
         title={title}
         subtitle="Enrollment, points, and history"
-        actions={status === 'ready' && driver && (
-          <Link className="button" to={`/drivers/${driver.id}/purchases`}>
-            Purchase history
-          </Link>
-        )}
+        actions={
+          status === 'ready' &&
+          driver && (
+            <Link className="button" to={`/drivers/${driver.id}/purchases`}>
+              Purchase history
+            </Link>
+          )
+        }
         breadcrumb={
           <>
             <Link to="/drivers">Drivers</Link> / {breadcrumbName}
@@ -107,9 +140,9 @@ export default function DriverDetailPage() {
           <DriverDetailSkeleton />
         ) : (
           <>
-            {approveError && (
+            {(approveError || undoError) && (
               <p className="banner banner-error" role="alert">
-                {approveError}
+                {approveError || undoError}
               </p>
             )}
             <DriverWorkspace
@@ -124,11 +157,43 @@ export default function DriverDetailPage() {
                 loadHistory();
               }}
               onRetryHistory={loadHistory}
+              onUndo={(entry) => {
+                setUndoError('');
+                setUndoTarget(entry);
+              }}
+              undoingId={undoingId}
               onRemove={() => setRemoving(true)}
+              onEdit={() => {
+                setNotice('');
+                setEditing(true);
+              }}
             />
           </>
         )}
       </main>
+
+      {undoTarget && (
+        <ConfirmDialog
+          title={undoTarget.point_change > 0 ? 'Undo this award?' : 'Undo this deduction?'}
+          message={`${Math.abs(undoTarget.point_change).toLocaleString()} points for “${undoTarget.reason}” will be ${undoTarget.point_change > 0 ? 'taken back' : 'returned'}, and the change will no longer appear in ${driver.name}'s history.`}
+          confirmLabel="Undo change"
+          busy={undoingId !== null}
+          onConfirm={undo}
+          onCancel={() => setUndoTarget(null)}
+        />
+      )}
+
+      {editing && (
+        <EditDriverDialog
+          driver={driver}
+          onSaved={(updated) => {
+            setDriver(updated);
+            setEditing(false);
+            setNotice(`${updated.name}'s details were saved.`);
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      )}
 
       {removing && (
         <RemoveDriverDialog
@@ -150,7 +215,10 @@ function DriverWorkspace({
   onApprove,
   onAdjust,
   onRetryHistory,
+  onUndo,
+  undoingId,
   onRemove,
+  onEdit,
 }) {
   const pointBalance = Number(driver.point_balance ?? 0);
   const approved = driver.status === 'approved';
@@ -194,6 +262,8 @@ function DriverWorkspace({
           </div>
         </div>
       </section>
+
+      <DriverDetailsCard driver={driver} onEdit={onEdit} />
 
       {!approved && (
         <>
@@ -255,6 +325,8 @@ function DriverWorkspace({
 
       {approved && <DriverAlertsPanel driverId={driver.id} driverName={driver.name} />}
 
+      <DriverNotesPanel driverId={driver.id} driverName={driver.name} />
+
       <section className="card driver-history" aria-labelledby="driver-history-heading">
         <header>
           <h2 id="driver-history-heading">Point history</h2>
@@ -279,6 +351,8 @@ function DriverWorkspace({
               detailStyle
               entries={history}
               emptyText={`No point changes for ${driver.name} yet.`}
+              onUndo={onUndo}
+              undoingId={undoingId}
             />
           ) : (
             <p className="point-history-empty" role="status">
@@ -307,6 +381,46 @@ function DriverWorkspace({
         </section>
       )}
     </>
+  );
+}
+
+const hireDateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+
+function DriverDetailsCard({ driver, onEdit }) {
+  const hireDate = driver.hire_date ? new Date(`${driver.hire_date}T00:00:00Z`) : null;
+  const rows = [
+    ['Email', driver.email && <a href={`mailto:${driver.email}`}>{driver.email}</a>],
+    [
+      'Phone',
+      driver.phone_number && <a href={`tel:${driver.phone_number}`}>{driver.phone_number}</a>,
+    ],
+    ['Employee ID', driver.employee_id],
+    ['Vehicle or route', driver.vehicle],
+    ['Hire date', hireDate && hireDateFormat.format(hireDate)],
+  ];
+  return (
+    <section className="card driver-details" aria-labelledby="driver-details-heading">
+      <header>
+        <div>
+          <h2 id="driver-details-heading">Driver details</h2>
+          <p>
+            Contact info comes from the driver&apos;s account. Employee ID, vehicle, and hire date
+            are only visible to your organization.
+          </p>
+        </div>
+        <button className="button" type="button" onClick={onEdit}>
+          Edit details
+        </button>
+      </header>
+      <dl className="driver-details-list">
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd className={value ? '' : 'is-empty'}>{value || 'Not recorded'}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 

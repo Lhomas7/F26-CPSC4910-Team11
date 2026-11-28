@@ -85,6 +85,11 @@ class DriverSponsorMembership(models.Model):
         related_name='driver_memberships',
     )
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=PENDING)
+    # Details only this sponsor organization keeps about the driver. They are
+    # never shown to the driver's other sponsors. Blank means not recorded.
+    employee_id = models.CharField(max_length=50, blank=True)
+    vehicle = models.CharField(max_length=100, blank=True)
+    hire_date = models.DateField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -111,8 +116,21 @@ class DriverSponsorMembership(models.Model):
         return self.status in self.ACTIVE_STATUSES
 
 
+class ActivePointTransactionManager(models.Manager):
+    """Point changes that count: an undone adjustment is kept only for auditing."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(undone_at__isnull=True)
+
+
 class PointTransaction(models.Model):
-    """An auditable, signed change to a driver's point balance."""
+    """An auditable, signed change to a driver's point balance.
+
+    A sponsor may undo an adjustment. The row is kept, marked undone, and left
+    out of every balance and history through the default manager. Reverse
+    relations such as driver.point_transactions use it too. `all_objects`
+    includes undone rows for auditing.
+    """
 
     driver = models.ForeignKey(
         Driver,
@@ -133,9 +151,22 @@ class PointTransaction(models.Model):
     point_change = models.IntegerField()
     reason = models.CharField(max_length=500)
     changed_at = models.DateTimeField(auto_now_add=True)
+    undone_at = models.DateTimeField(null=True, blank=True)
+    undone_by_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='point_transactions_undone',
+    )
+
+    objects = ActivePointTransactionManager()
+    all_objects = models.Manager()
 
     class Meta:
         ordering = ('-changed_at', '-id')
+        # Saves and deletion checks always see undone rows too.
+        base_manager_name = 'all_objects'
         constraints = [
             models.CheckConstraint(
                 condition=~models.Q(point_change=0),
@@ -202,6 +233,40 @@ class DriverStatusChange(models.Model):
 
     def __str__(self):
         return f'{self.driver}: {self.get_action_display()}'
+
+
+class DriverNote(models.Model):
+    """An internal note a sponsor organization keeps about one of its drivers.
+
+    Every sponsor user at the organization can read it; the driver and other
+    organizations never can.
+    """
+
+    MAX_BODY_LENGTH = 2000
+
+    driver = models.ForeignKey(Driver, on_delete=models.CASCADE, related_name='notes')
+    sponsor = models.ForeignKey(
+        'accounts.SponsorCompany',
+        on_delete=models.CASCADE,
+        related_name='driver_notes',
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name='driver_notes_written',
+    )
+    body = models.TextField(max_length=MAX_BODY_LENGTH)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-created_at', '-id')
+        indexes = [
+            models.Index(fields=('sponsor', 'driver', '-created_at'), name='driver_note_lookup_idx'),
+        ]
+
+    def __str__(self):
+        return f'Note on {self.driver} by {self.sponsor}'
 
 
 class SponsorBehavior(models.Model):

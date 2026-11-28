@@ -1,16 +1,23 @@
+import re
+import unicodedata
+
+from django.utils import timezone
 from rest_framework import serializers
 
+from accounts.input_cleaning import HumanTextField
 from accounts.models import SponsorDriverAlert
+from accounts.serializers.sponsor_organization import normalize_contact_phone
 from accounts.serializers.registration import SponsorIdsField
 
 from .models import (
     Driver,
+    DriverNote,
     DriverSponsorMembership,
     DriverStatusChange,
     PointTransaction,
     SponsorBehavior,
 )
-from .services import MAX_POINT_ADJUSTMENT, MAX_POINT_REASON_LENGTH
+from .services import MAX_POINT_ADJUSTMENT, MAX_POINT_REASON_LENGTH, can_undo, is_purchase
 from .services.reasons import MAX_REASON_LENGTH, normalize_reason
 
 
@@ -22,10 +29,16 @@ class DriverSerializer(serializers.ModelSerializer):
     """
 
     username = serializers.CharField(source='user.username', read_only=True)
+    # Contact details so the driver's own sponsors can reach them.
+    email = serializers.EmailField(source='user.email', read_only=True)
     sponsor = serializers.SerializerMethodField()
     sponsor_name = serializers.SerializerMethodField()
     status = serializers.CharField(source='membership_status', read_only=True)
     point_balance = serializers.IntegerField(source='calculated_point_balance', read_only=True)
+    # This organization's own details about the driver, from its membership.
+    employee_id = serializers.CharField(source='membership_employee_id', read_only=True)
+    vehicle = serializers.CharField(source='membership_vehicle', read_only=True)
+    hire_date = serializers.DateField(source='membership_hire_date', read_only=True)
 
     class Meta:
         model = Driver
@@ -34,10 +47,15 @@ class DriverSerializer(serializers.ModelSerializer):
             'user',
             'username',
             'name',
+            'email',
+            'phone_number',
             'sponsor',
             'sponsor_name',
             'status',
             'point_balance',
+            'employee_id',
+            'vehicle',
+            'hire_date',
         ]
         read_only_fields = fields
 
@@ -46,6 +64,55 @@ class DriverSerializer(serializers.ModelSerializer):
 
     def get_sponsor_name(self, driver):
         return self.context['sponsor'].name
+
+
+class SponsorDriverProfileSerializer(serializers.Serializer):
+    """What a sponsor may change about one of their drivers.
+
+    Name and phone belong to the driver and every sponsor sees them. The other
+    fields live on this organization's membership and only it sees them.
+    """
+
+    name = HumanTextField(required=False, max_length=200)
+    phone_number = serializers.CharField(required=False, allow_blank=True, max_length=30)
+    employee_id = HumanTextField(required=False, allow_blank=True, max_length=50)
+    vehicle = HumanTextField(required=False, allow_blank=True, max_length=100)
+    hire_date = serializers.DateField(required=False, allow_null=True)
+
+    DRIVER_FIELDS = ('name', 'phone_number')
+    MEMBERSHIP_FIELDS = ('employee_id', 'vehicle', 'hire_date')
+
+    def validate_name(self, value):
+        if not value:
+            raise serializers.ValidationError('Name is required.')
+        return value
+
+    def validate_phone_number(self, value):
+        return normalize_contact_phone(value)
+
+    def validate_hire_date(self, value):
+        if value is not None and value > timezone.localdate():
+            raise serializers.ValidationError('Hire date cannot be in the future.')
+        return value
+
+    def validate(self, attrs):
+        if not attrs:
+            raise serializers.ValidationError('Change at least one detail.')
+        return attrs
+
+    def save(self, *, driver, membership):
+        data = self.validated_data
+        driver_fields = [field for field in self.DRIVER_FIELDS if field in data]
+        membership_fields = [field for field in self.MEMBERSHIP_FIELDS if field in data]
+        for field in driver_fields:
+            setattr(driver, field, data[field])
+        for field in membership_fields:
+            setattr(membership, field, data[field])
+        if driver_fields:
+            driver.save(update_fields=driver_fields)
+        if membership_fields:
+            membership.save(update_fields=[*membership_fields, 'updated_at'])
+        return driver
 
 
 class DriverMembershipSerializer(serializers.ModelSerializer):
@@ -113,6 +180,8 @@ class PointHistorySerializer(serializers.ModelSerializer):
     driver_name = serializers.CharField(source='driver.name', read_only=True)
     sponsor_name = serializers.CharField(source='sponsor.name', read_only=True)
     changed_by_name = serializers.SerializerMethodField()
+    can_undo = serializers.SerializerMethodField()
+    is_purchase = serializers.SerializerMethodField()
 
     class Meta:
         model = PointTransaction
@@ -125,11 +194,20 @@ class PointHistorySerializer(serializers.ModelSerializer):
             'reason',
             'changed_by_name',
             'changed_at',
+            'can_undo',
+            'is_purchase',
         )
         read_only_fields = fields
 
     def get_changed_by_name(self, transaction):
         return _display_name(transaction.changed_by_user)
+
+    def get_can_undo(self, transaction):
+        # Only the sponsor organization that made an adjustment may undo it.
+        return bool(self.context.get('sponsor_view')) and can_undo(transaction)
+
+    def get_is_purchase(self, transaction):
+        return is_purchase(transaction)
 
 
 class DriverRemovalRequestSerializer(serializers.Serializer):
@@ -203,3 +281,47 @@ class SponsorBehaviorSerializer(serializers.ModelSerializer):
                 code='too_many_behaviors',
             )
         return attrs
+
+
+_NOTE_CONTROL_CHARACTERS = re.compile(r'[\x00-\x08\x0b-\x1f\x7f]')
+
+
+def normalize_note(value):
+    """Clean a note while keeping its line breaks and paragraphs."""
+    value = unicodedata.normalize('NFKC', value).replace('\r\n', '\n').replace('\r', '\n')
+    value = value.replace('\t', ' ')
+    if _NOTE_CONTROL_CHARACTERS.search(value):
+        raise serializers.ValidationError('Notes cannot contain control characters.')
+    lines = [' '.join(line.split()) for line in value.split('\n')]
+    return re.sub(r'\n{3,}', '\n\n', '\n'.join(lines)).strip()
+
+
+class DriverNoteSerializer(serializers.ModelSerializer):
+    """An internal note, as shown to the sponsor users of the organization that wrote it."""
+
+    # Bounds the payload only; validate_body applies the real limit after cleaning.
+    body = serializers.CharField(trim_whitespace=False, max_length=DriverNote.MAX_BODY_LENGTH * 2)
+    author_name = serializers.SerializerMethodField()
+    is_author = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DriverNote
+        fields = ('id', 'body', 'author_name', 'is_author', 'created_at')
+        read_only_fields = ('id', 'author_name', 'is_author', 'created_at')
+
+    def validate_body(self, value):
+        body = normalize_note(value)
+        if not body:
+            raise serializers.ValidationError('Write a note before saving.')
+        if len(body) > DriverNote.MAX_BODY_LENGTH:
+            raise serializers.ValidationError(
+                f'Notes must be {DriverNote.MAX_BODY_LENGTH:,} characters or fewer.'
+            )
+        return body
+
+    def get_author_name(self, note):
+        return _display_name(note.author) or 'Former sponsor user'
+
+    def get_is_author(self, note):
+        request = self.context.get('request')
+        return bool(request and note.author_id == request.user.pk)

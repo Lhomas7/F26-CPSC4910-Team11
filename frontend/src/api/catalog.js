@@ -47,11 +47,17 @@ function readCatalog(data) {
  * Ownership is resolved by the server, not accepted as a sponsor ID here.
  * Unconfigured point_cost/can_afford values are null, never zero/false defaults.
  */
-export function getCatalog(page = 1) {
+export function getCatalog(page = 1, { q = '', availability = '' } = {}) {
   if (!Number.isSafeInteger(page) || page < 1) {
     throw new RangeError('Catalog page must be a positive whole number.');
   }
-  return request(`/catalog/${page === 1 ? '' : `?page=${page}`}`)
+  // Filters only narrow the caller's own catalog; the server decides whose it is.
+  const params = new URLSearchParams();
+  if (page !== 1) params.set('page', String(page));
+  if (q.trim()) params.set('q', q.trim());
+  if (availability) params.set('availability', availability);
+  const query = params.toString();
+  return request(`/catalog/${query ? `?${query}` : ''}`)
     .then(readJson)
     .then(readCatalog);
 }
@@ -164,4 +170,12 @@ export function refreshProviderProduct(productId) {
     }
     return product;
   });
+}
+
+/** Remove one of the sponsor's own products; drivers can no longer buy it. */
+export function deleteProduct(productId) {
+  if (!Number.isSafeInteger(productId) || productId < 1) {
+    throw new RangeError('Product ID must be a positive whole number.');
+  }
+  return request(`/sponsor/catalog/products/${productId}/`, { method: 'DELETE' }).then(readJson);
 }

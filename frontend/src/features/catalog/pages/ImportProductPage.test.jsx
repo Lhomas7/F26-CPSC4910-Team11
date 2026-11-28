@@ -54,3 +54,21 @@ test('duplicate import explains the conflict and preserves the preview', async (
   expect(await screen.findByText(/already in your catalog/i)).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Travel Bag' })).toBeInTheDocument();
 });
+
+test('explains the general-audience rule and shows a refused preview', async () => {
+  searchProviderProducts.mockResolvedValue([preview]);
+  previewProviderProduct.mockRejectedValue(
+    Object.assign(
+      new Error('This product isn’t available because it may not suit a general audience.'),
+      { status: 400 },
+    ),
+  );
+  render(<MemoryRouter><ImportProductPage /></MemoryRouter>);
+  expect(screen.getByText(/suitable for a general audience \(rated G or PG\)/)).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Travel' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+  fireEvent.click(await screen.findByRole('button', { name: /Travel Bag/ }));
+
+  expect(await screen.findByText(/may not suit a general audience/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Import into catalog' })).not.toBeInTheDocument();
+});

@@ -103,7 +103,7 @@ test('empty catalog is successful and preserves organization and zero balance', 
   getCatalog.mockResolvedValue(response({ results: [], count: 0, point_balance: 0 }));
   renderPage();
   expect(await screen.findByRole('heading', { name: 'No rewards yet' })).toBeInTheDocument();
-  expect(screen.getByText('0 products')).toBeInTheDocument();
+  expect(screen.getByText('0 rewards')).toBeInTheDocument();
   expect(
     within(screen.getByRole('region', { name: 'Your point balance' })).getByText('0'),
   ).toBeInTheDocument();
@@ -344,7 +344,11 @@ const cartWith = (products) => ({
 function CheckoutTrigger() {
   const cart = useCart();
   return (
-    <button data-testid="cart-checkout" type="button" onClick={cart.review ? cart.checkout : cart.beginReview}>
+    <button
+      data-testid="cart-checkout"
+      type="button"
+      onClick={cart.review ? cart.checkout : cart.beginReview}
+    >
       {cart.review ? 'Confirm buy' : 'Review buy'}
     </button>
   );
@@ -367,7 +371,10 @@ describe('cart actions', () => {
     addToCart.mockReset();
     removeFromCart.mockReset();
     checkout.mockReset();
-    reviewCart.mockImplementation(async () => ({ ...await getCart(), review_token: 'test-token' }));
+    reviewCart.mockImplementation(async () => ({
+      ...(await getCart()),
+      review_token: 'test-token',
+    }));
   });
 
   test('a driver adds a reward to the cart and removes it again', async () => {
@@ -422,4 +429,62 @@ describe('cart actions', () => {
     renderWithCart({ viewingAs: true });
     expect(await screen.findByRole('button', { name: 'Add Travel Mug to cart' })).toBeDisabled();
   });
+});
+
+test('drivers search their sponsor\u2019s rewards by name and the term stays in the URL', async () => {
+  getCatalog.mockImplementation(async (page, { q } = {}) =>
+    q
+      ? response({ results: [{ ...product, id: 2, name: 'Insulated Mug' }], count: 1 })
+      : response({ count: 30, next: 'https://example.test/?page=3' }),
+  );
+  renderPage('/catalog?page=2');
+  await screen.findByRole('heading', { name: product.name });
+
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search rewards' }), {
+    target: { value: 'mug' },
+  });
+
+  expect(await screen.findByRole('heading', { name: 'Insulated Mug' })).toBeInTheDocument();
+  expect(getCatalog).toHaveBeenLastCalledWith(1, { q: 'mug' });
+  expect(screen.getByLabelText('Current location')).toHaveTextContent('/catalog?q=mug');
+  expect(screen.getByText('1 reward matching “mug”')).toBeInTheDocument();
+  // The balance stays visible while searching.
+  expect(screen.getByRole('region', { name: 'Your point balance' })).toBeInTheDocument();
+});
+
+test('a driver search with no matches offers to clear it instead of claiming no rewards', async () => {
+  getCatalog.mockImplementation(async (page, { q } = {}) =>
+    q ? response({ results: [], count: 0 }) : response(),
+  );
+  renderPage('/catalog?q=zzz');
+
+  expect(await screen.findByText('No rewards match “zzz”')).toBeInTheDocument();
+  expect(screen.queryByText('No rewards yet')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+
+  expect(await screen.findByRole('heading', { name: product.name })).toBeInTheDocument();
+  expect(screen.getByLabelText('Current location')).toHaveTextContent(/^\/catalog$/);
+});
+
+test('drivers can show only rewards that are in stock', async () => {
+  const outOfStock = { ...product, id: 3, name: 'Insulated Mug', is_available: false };
+  getCatalog.mockImplementation(async (page, filters = {}) =>
+    filters.availability === 'available'
+      ? response()
+      : response({ results: [product, outOfStock], count: 2 }),
+  );
+  renderPage();
+  expect(await screen.findByRole('heading', { name: 'Insulated Mug' })).toBeInTheDocument();
+
+  fireEvent.click(
+    within(screen.getByRole('group', { name: 'Filter by availability' })).getByRole('button', {
+      name: 'Available',
+    }),
+  );
+
+  await waitFor(() =>
+    expect(screen.queryByRole('heading', { name: 'Insulated Mug' })).not.toBeInTheDocument(),
+  );
+  expect(getCatalog).toHaveBeenLastCalledWith(1, { availability: 'available' });
+  expect(screen.getByText('1 available reward')).toBeInTheDocument();
 });

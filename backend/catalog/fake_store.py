@@ -4,6 +4,7 @@ from decimal import Decimal, InvalidOperation
 
 from rest_framework.exceptions import ValidationError
 
+from catalog.content_policy import ProductNotGeneralAudience, is_general_audience
 from catalog.providers import ProductProviderClient, ProductProviderError
 from catalog.serializers import ProductCreateSerializer
 
@@ -32,9 +33,13 @@ def normalize_product(raw):
 def get_product(product_id):
     if not isinstance(product_id, int) or product_id < 1:
         raise ValidationError({'product_id': 'Enter a positive product ID.'})
-    product = normalize_product(ProductProviderClient().get_json(f'products/{product_id}'))
+    raw = ProductProviderClient().get_json(f'products/{product_id}')
+    product = normalize_product(raw)
     if product['external_product_id'] != str(product_id):
         raise ProductProviderError('Provider returned a different product.')
+    # Previews, imports, and refreshes all fetch through here.
+    if not is_general_audience(raw):
+        raise ProductNotGeneralAudience()
     return product
 
 
@@ -46,6 +51,10 @@ def search_products(query):
         raise ProductProviderError('Provider returned an invalid product list.')
     matches = []
     for raw in products:
-        if isinstance(raw, dict) and query.casefold().strip() in str(raw.get('title', '')).casefold():
+        if (
+            isinstance(raw, dict)
+            and query.casefold().strip() in str(raw.get('title', '')).casefold()
+            and is_general_audience(raw)
+        ):
             matches.append(normalize_product(raw))
     return matches[:30]

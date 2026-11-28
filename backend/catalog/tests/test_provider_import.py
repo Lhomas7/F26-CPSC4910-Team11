@@ -16,7 +16,7 @@ from catalog.providers import ProductProviderError
 
 SAMPLE = {
     'id': 7,
-    'title': 'Travel Bag',
+    'title': 'Travel Bag', 'category': "men's clothing",
     'description': 'Carry essentials',
     'image': 'https://fakestoreapi.com/img/bag.jpg',
     'price': 29.95,

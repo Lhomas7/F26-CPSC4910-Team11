@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 import { useAuth } from 'auth/AuthContext';
 import * as api from 'api';
+import { ApiError } from 'api/client';
 import DriverDetailPage from './DriverDetailPage';
 
 jest.mock('auth/AuthContext');
@@ -28,6 +29,7 @@ const history = [
     reason: 'Late log',
     changed_by_name: 'Pat Sponsor',
     changed_at: '2026-10-05T12:00:00Z',
+    can_undo: true,
   },
   {
     id: 1,
@@ -37,6 +39,7 @@ const history = [
     reason: 'Clean inspection',
     changed_by_name: 'Pat Sponsor',
     changed_at: '2026-10-01T12:00:00Z',
+    can_undo: false,
   },
 ];
 
@@ -62,6 +65,7 @@ beforeEach(() => {
   useAuth.mockReturnValue({ user: { account_type: 'sponsor' } });
   api.getDriver.mockResolvedValue(driver);
   api.getPointHistory.mockResolvedValue(history);
+  api.getDriverNotes.mockResolvedValue([]);
 });
 
 afterEach(() => jest.clearAllMocks());
@@ -209,4 +213,146 @@ test('dropping an approved driver shows server reason errors', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Reasons must be 500 characters or fewer.',
   );
+});
+
+test('edits driver details and shows only the changed fields being sent', async () => {
+  api.updateDriverProfile.mockResolvedValue({
+    ...driver,
+    phone_number: '+18645550199',
+    employee_id: 'EMP-204',
+    hire_date: '2024-03-01',
+  });
+  renderDetail();
+
+  const details = await screen.findByRole('region', { name: 'Driver details' });
+  expect(within(details).getAllByText('Not recorded')).toHaveLength(5);
+  fireEvent.click(within(details).getByRole('button', { name: 'Edit details' }));
+
+  const dialog = await screen.findByRole('dialog', { name: 'Edit Jamie Rivera' });
+  fireEvent.change(within(dialog).getByLabelText('Phone'), {
+    target: { value: '864-555-0199' },
+  });
+  fireEvent.change(within(dialog).getByLabelText('Employee ID'), { target: { value: 'EMP-204' } });
+  fireEvent.change(within(dialog).getByLabelText('Hire date'), { target: { value: '2024-03-01' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save details' }));
+
+  await waitFor(() =>
+    expect(api.updateDriverProfile).toHaveBeenCalledWith(7, {
+      phone_number: '864-555-0199',
+      employee_id: 'EMP-204',
+      hire_date: '2024-03-01',
+    }),
+  );
+  expect(await screen.findByText("Jamie Rivera's details were saved.")).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(within(details).getByText('EMP-204')).toBeInTheDocument();
+  expect(within(details).getByText('Mar 1, 2024')).toBeInTheDocument();
+  expect(within(details).getByRole('link', { name: '+18645550199' })).toHaveAttribute(
+    'href',
+    'tel:+18645550199',
+  );
+});
+
+test('shows server field errors in the edit dialog', async () => {
+  api.updateDriverProfile.mockRejectedValue(
+    new ApiError('Bad request', 400, { phone_number: ['Enter a valid phone number.'] }),
+  );
+  renderDetail();
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Edit Jamie Rivera' });
+  fireEvent.change(within(dialog).getByLabelText('Phone'), { target: { value: '12' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save details' }));
+
+  expect(await within(dialog).findByText('Enter a valid phone number.')).toBeInTheDocument();
+  expect(within(dialog).getByLabelText('Phone')).toHaveAttribute('aria-invalid', 'true');
+});
+
+test('undoes a deduction after confirming and refreshes the balance and history', async () => {
+  api.undoPointChange.mockResolvedValue({ id: 2, balance: 135 });
+  renderDetail();
+
+  expect(
+    await screen.findByRole('button', { name: 'Undo deduction of 10 points: Late log' }),
+  ).toBeInTheDocument();
+  // Only changes the server allows to be undone get the button.
+  expect(screen.getAllByRole('button', { name: /^Undo / })).toHaveLength(1);
+  api.getPointHistory.mockResolvedValue([history[1]]);
+  fireEvent.click(screen.getByRole('button', { name: 'Undo deduction of 10 points: Late log' }));
+
+  const dialog = screen.getByRole('dialog', { name: 'Undo this deduction?' });
+  expect(api.undoPointChange).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Undo change' }));
+
+  expect(
+    await screen.findByText('The 10-point deduction was undone and the points were returned.'),
+  ).toBeInTheDocument();
+  expect(api.undoPointChange).toHaveBeenCalledWith(2);
+  expect(screen.getByLabelText('Current balance: 135 points')).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText('Late log')).not.toBeInTheDocument());
+});
+
+test('shows why an award could not be undone', async () => {
+  api.getPointHistory.mockResolvedValue([{ ...history[1], can_undo: true }]);
+  api.undoPointChange.mockRejectedValue(
+    new ApiError('The driver has already spent these points, so this award cannot be undone.', 400),
+  );
+  renderDetail();
+
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Undo award of 135 points: Clean inspection' }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Undo change' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('already spent these points');
+  expect(screen.getByText('Clean inspection')).toBeInTheDocument();
+});
+
+test('labels reward purchases and explains they cannot be undone', async () => {
+  api.getPointHistory.mockResolvedValue([
+    {
+      ...history[0],
+      id: 3,
+      reason: 'Reward purchase: Travel Mug',
+      is_purchase: true,
+      can_undo: false,
+    },
+    history[0],
+  ]);
+  renderDetail();
+
+  expect(await screen.findByText('Reward purchase')).toBeInTheDocument();
+  expect(screen.getByText('Reward purchases can’t be undone.')).toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: /^Undo / })).toHaveLength(1);
+  expect(
+    screen.getByRole('button', { name: 'Undo deduction of 10 points: Late log' }),
+  ).toBeInTheDocument();
+});
+
+test("shows the driver's email and phone in their details", async () => {
+  api.getDriver.mockResolvedValue({
+    ...driver,
+    email: 'jamie@example.com',
+    phone_number: '+18645550123',
+  });
+  renderDetail();
+
+  const details = await screen.findByRole('region', { name: 'Driver details' });
+  expect(within(details).getByRole('link', { name: 'jamie@example.com' })).toHaveAttribute(
+    'href',
+    'mailto:jamie@example.com',
+  );
+  expect(within(details).getByRole('link', { name: '+18645550123' })).toHaveAttribute(
+    'href',
+    'tel:+18645550123',
+  );
+});
+
+test('shows the internal notes panel for pending and approved drivers', async () => {
+  api.getDriver.mockResolvedValue({ ...driver, status: 'pending', point_balance: 0 });
+  renderDetail();
+
+  expect(await screen.findByRole('heading', { name: 'Internal notes' })).toBeInTheDocument();
+  expect(await screen.findByText('No notes about Jamie Rivera yet.')).toBeInTheDocument();
+  expect(api.getDriverNotes).toHaveBeenCalledWith(7);
 });

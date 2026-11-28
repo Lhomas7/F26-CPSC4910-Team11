@@ -1,3 +1,6 @@
+import logging
+
+from django.db import transaction
 from django.db.models import IntegerField, OuterRef, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 from django.utils.decorators import method_decorator
@@ -15,10 +18,17 @@ from accounts.serializers import DriverAlertSettingsSerializer
 from accounts.services import get_account_type
 
 from .active_sponsor import display_sponsor_id, resolve_active_sponsor_id, set_active_sponsor
-from .models import Driver, DriverSponsorMembership, PointTransaction, SponsorBehavior
+from .models import (
+    Driver,
+    DriverNote,
+    DriverSponsorMembership,
+    PointTransaction,
+    SponsorBehavior,
+)
 from .serializers import (
     ActiveSponsorSerializer,
     DriverMembershipSerializer,
+    DriverNoteSerializer,
     DriverRemovalRequestSerializer,
     DriverSerializer,
     DriverSponsorApplySerializer,
@@ -28,6 +38,7 @@ from .serializers import (
     PointTransactionSerializer,
     SponsorBehaviorSerializer,
     SponsorDriverAlertSerializer,
+    SponsorDriverProfileSerializer,
 )
 from .services import (
     DriverMembershipError,
@@ -37,9 +48,12 @@ from .services import (
     approve_driver_application,
     link_driver_to_sponsor,
     remove_driver_from_sponsor,
+    undo_point_adjustment,
 )
 
 MAX_POINT_HISTORY_LIMIT = 200
+
+logger = logging.getLogger(__name__)
 
 
 @method_decorator(never_cache, name='dispatch')
@@ -60,9 +74,9 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         company_id = self.request.user.sponsor_account.company_id
-        membership_status = DriverSponsorMembership.objects.filter(
+        membership = DriverSponsorMembership.objects.filter(
             driver=OuterRef('pk'), sponsor_id=company_id
-        ).values('status')[:1]
+        )
         sponsor_balance = (
             PointTransaction.objects.filter(driver=OuterRef('pk'), sponsor_id=company_id)
             .values('driver')
@@ -76,7 +90,10 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
             )
             .select_related('user')
             .annotate(
-                membership_status=Subquery(membership_status),
+                membership_status=Subquery(membership.values('status')[:1]),
+                membership_employee_id=Subquery(membership.values('employee_id')[:1]),
+                membership_vehicle=Subquery(membership.values('vehicle')[:1]),
+                membership_hire_date=Subquery(membership.values('hire_date')[:1]),
                 calculated_point_balance=Coalesce(
                     Subquery(sponsor_balance, output_field=IntegerField()),
                     Value(0),
@@ -121,6 +138,73 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
             },
             status=status.HTTP_201_CREATED,
         )
+
+    @action(detail=True, methods=['patch'])
+    def profile(self, request, pk=None):
+        """Change a driver's name or phone, or this organization's own details about them."""
+        if getattr(request, 'impersonation_active', False):
+            raise PermissionDenied("Stop viewing as this user before changing a driver's details.")
+        driver = self.get_object()
+        serializer = SponsorDriverProfileSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        company_id = request.user.sponsor_account.company_id
+        with transaction.atomic():
+            locked_driver = Driver.objects.select_for_update().get(pk=driver.pk)
+            membership = DriverSponsorMembership.objects.select_for_update().get(
+                driver=locked_driver, sponsor_id=company_id
+            )
+            serializer.save(driver=locked_driver, membership=membership)
+        logger.info(
+            'Sponsor user %s changed %s for driver %s.',
+            request.user.pk,
+            ', '.join(sorted(serializer.validated_data)),
+            driver.pk,
+        )
+        return Response(self.get_serializer(self.get_queryset().get(pk=driver.pk)).data)
+
+    def _notes(self, driver):
+        company_id = self.request.user.sponsor_account.company_id
+        return DriverNote.objects.filter(driver=driver, sponsor_id=company_id).select_related(
+            'author'
+        )
+
+    @action(detail=True, methods=['get', 'post'])
+    def notes(self, request, pk=None):
+        """Internal notes the sponsor organization keeps about this driver."""
+        driver = self.get_object()
+        if request.method == 'GET':
+            return Response(
+                DriverNoteSerializer(
+                    self._notes(driver), many=True, context={'request': request}
+                ).data
+            )
+
+        if getattr(request, 'impersonation_active', False):
+            raise PermissionDenied('Stop viewing as this user before writing notes.')
+        serializer = DriverNoteSerializer(data=request.data, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        serializer.save(
+            driver=driver,
+            sponsor_id=request.user.sponsor_account.company_id,
+            author=request.user,
+        )
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['delete'], url_path=r'notes/(?P<note_id>\d+)')
+    def delete_note(self, request, pk=None, note_id=None):
+        """Delete a note. Only its author can, so colleagues' context is never lost."""
+        if getattr(request, 'impersonation_active', False):
+            raise PermissionDenied('Stop viewing as this user before deleting notes.')
+        note = self._notes(self.get_object()).filter(pk=note_id).first()
+        if note is None:
+            return Response({'detail': 'That note was not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if note.author_id != request.user.pk:
+            return Response(
+                {'detail': 'Only the sponsor who wrote a note can delete it.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        note.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=['get', 'patch'])
     def alerts(self, request, pk=None):
@@ -222,7 +306,9 @@ class PointHistoryView(generics.ListAPIView):
     def get_queryset(self):
         user = self.request.user
         account_type = get_account_type(user)
-        queryset = PointTransaction.objects.select_related('driver', 'sponsor', 'changed_by_user')
+        queryset = PointTransaction.objects.select_related(
+            'driver', 'sponsor', 'changed_by_user'
+        )
         if account_type == 'sponsor':
             queryset = queryset.filter(sponsor=user.sponsor_account.company)
             driver_id = self.request.query_params.get('driver')
@@ -243,6 +329,41 @@ class PointHistoryView(generics.ListAPIView):
         if limit and limit.isdigit():
             queryset = queryset[: min(int(limit), MAX_POINT_HISTORY_LIMIT)]
         return queryset
+
+    def get_serializer_context(self):
+        return {
+            **super().get_serializer_context(),
+            'sponsor_view': get_account_type(self.request.user) == 'sponsor',
+        }
+
+
+class PointUndoView(APIView):
+    """A sponsor undoes one of their organization's point adjustments.
+
+    The change disappears from history and the balance; the row is kept for
+    auditing. Another organization's change looks the same as a missing one.
+    """
+
+    permission_classes = [IsAuthenticated, SponsorAccount, MFAEnrolled]
+
+    def post(self, request, pk):
+        if getattr(request, 'impersonation_active', False):
+            raise PermissionDenied('Stop viewing as this user before undoing point changes.')
+        try:
+            balance = undo_point_adjustment(transaction_id=pk, changed_by_user=request.user)
+        except PointAdjustmentError as error:
+            response_status = (
+                status.HTTP_404_NOT_FOUND
+                if error.code == 'transaction_not_found'
+                else status.HTTP_403_FORBIDDEN
+                if error.code == 'not_sponsor'
+                else status.HTTP_400_BAD_REQUEST
+            )
+            return Response(
+                {error.field: error.message, 'code': error.code}, status=response_status
+            )
+        logger.info('Sponsor user %s undid point change %s.', request.user.pk, pk)
+        return Response({'id': pk, 'balance': balance})
 
 
 @method_decorator(never_cache, name='dispatch')

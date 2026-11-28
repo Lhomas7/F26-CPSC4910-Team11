@@ -6,6 +6,7 @@ from django.core.management.base import BaseCommand
 from django.db import models
 from django.utils import timezone
 
+from catalog.content_policy import ProductNotGeneralAudience
 from catalog.models import CatalogProduct
 from catalog.providers import ProductProviderError
 from catalog.services.provider_import import refresh_provider_product
@@ -29,7 +30,7 @@ class Command(BaseCommand):
         for product_id in products:
             try:
                 refresh_provider_product(product_id=product_id)
-            except (ProductProviderError, ValueError):
+            except (ProductProviderError, ProductNotGeneralAudience, ValueError):
                 failed += 1
             else:
                 refreshed += 1

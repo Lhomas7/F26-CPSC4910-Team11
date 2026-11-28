@@ -12,6 +12,8 @@ jest.mock('api', () => ({
   updateOrganization: jest.fn(),
   getTeam: jest.fn(),
   setTeamMemberActive: jest.fn(),
+  getPricing: jest.fn(),
+  updatePricing: jest.fn(),
 }));
 jest.mock('auth/AuthContext');
 
@@ -42,6 +44,36 @@ describe('as a sponsor', () => {
     useAuth.mockReturnValue({ user: { account_type: 'sponsor' } });
     api.getOrganization.mockResolvedValue(organization);
     api.getTeam.mockResolvedValue(team);
+    api.getPricing.mockResolvedValue({ points_per_dollar: 100 });
+  });
+
+  test('changes the point exchange rate', async () => {
+    api.updatePricing.mockResolvedValue({ points_per_dollar: 250 });
+    render(<OrganizationPage />);
+
+    const rate = await screen.findByLabelText('Points per $1');
+    await waitFor(() => expect(rate).toHaveValue(100));
+    expect(screen.getByText('A $10.00 product costs 1,000 points.')).toBeInTheDocument();
+    await userEvent.clear(rate);
+    await userEvent.type(rate, '250');
+    expect(screen.getByText('A $10.00 product costs 2,500 points.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save exchange rate' }));
+
+    expect(api.updatePricing).toHaveBeenCalledWith(250);
+    expect(await screen.findByText(/now use 250 points per \$1/)).toBeInTheDocument();
+  });
+
+  test('refuses an out-of-range exchange rate without calling the server', async () => {
+    render(<OrganizationPage />);
+
+    const rate = await screen.findByLabelText('Points per $1');
+    await waitFor(() => expect(rate).toHaveValue(100));
+    await userEvent.clear(rate);
+    await userEvent.type(rate, '0');
+    await userEvent.click(screen.getByRole('button', { name: 'Save exchange rate' }));
+
+    expect(api.updatePricing).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Points per $1')).toHaveAttribute('aria-invalid', 'true');
   });
 
   test('saves updated organization details', async () => {

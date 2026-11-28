@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 
-import { getCatalog, setProductAvailability } from 'api/catalog';
+import { deleteProduct, getCatalog, setProductAvailability } from 'api/catalog';
 import { useAuth } from 'auth/AuthContext';
 import CatalogPage from './CatalogPage';
 
@@ -67,6 +67,42 @@ beforeEach(() => {
   useAuth.mockReturnValue({ user });
   getCatalog.mockReset();
   setProductAvailability.mockReset();
+  deleteProduct.mockReset();
+});
+
+test('deletes a product after confirming and reloads the catalog', async () => {
+  getCatalog
+    .mockResolvedValueOnce(response())
+    .mockResolvedValueOnce(response({ results: [], count: 0 }));
+  deleteProduct.mockResolvedValue(null);
+  renderPage();
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete Travel Mug' }));
+  expect(screen.getByRole('dialog', { name: 'Delete Travel Mug?' })).toBeInTheDocument();
+  expect(deleteProduct).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Delete product' }));
+
+  expect(await screen.findByText('“Travel Mug” was deleted.')).toBeInTheDocument();
+  expect(deleteProduct).toHaveBeenCalledWith(1);
+  expect(await screen.findByText('No products yet')).toBeInTheDocument();
+  expect(getCatalog).toHaveBeenCalledTimes(2);
+});
+
+test('cancelling a delete keeps the product and a failure is shown', async () => {
+  getCatalog.mockResolvedValue(response());
+  deleteProduct.mockRejectedValue(new Error('Server unavailable'));
+  renderPage();
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete Travel Mug' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(deleteProduct).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Travel Mug' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete product' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Server unavailable');
+  expect(screen.getByRole('heading', { name: 'Travel Mug' })).toBeInTheDocument();
 });
 
 test('renders real products, organization context, pricing notice, and no future controls', async () => {
@@ -78,8 +114,42 @@ test('renders real products, organization context, pricing notice, and no future
   expect(screen.getByText(/Reward redemption is not available/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Add product/ })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Mark unavailable: Travel Mug' })).toBeInTheDocument();
-  expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+  expect(screen.getByRole('searchbox', { name: 'Search products' })).toBeInTheDocument();
   expect(screen.queryByRole('navigation', { name: 'Catalog pages' })).not.toBeInTheDocument();
+});
+
+test('searches the catalog by name, keeps the term in the URL, and starts at page 1', async () => {
+  getCatalog.mockImplementation(async (page, { q } = {}) =>
+    q
+      ? response({ results: [{ ...product, id: 2, name: 'Insulated Mug' }], count: 1 })
+      : response({ count: 30, next: 'http://test/?page=3' }),
+  );
+  renderPage('/catalog?page=2');
+  await screen.findByRole('heading', { name: product.name });
+
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search products' }), {
+    target: { value: '  mug ' },
+  });
+
+  expect(await screen.findByRole('heading', { name: 'Insulated Mug' })).toBeInTheDocument();
+  expect(getCatalog).toHaveBeenLastCalledWith(1, { q: 'mug' });
+  expect(screen.getByLabelText('Current location')).toHaveTextContent('/catalog?q=mug');
+  expect(screen.getByText('1 product matching “mug”')).toBeInTheDocument();
+});
+
+test('a search with no matches offers to clear it', async () => {
+  getCatalog.mockImplementation(async (page, { q } = {}) =>
+    q ? response({ results: [], count: 0 }) : response(),
+  );
+  renderPage('/catalog?q=zzz');
+
+  expect(await screen.findByText('No products match “zzz”')).toBeInTheDocument();
+  expect(screen.getByRole('searchbox', { name: 'Search products' })).toHaveValue('zzz');
+  fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+
+  expect(await screen.findByRole('heading', { name: product.name })).toBeInTheDocument();
+  expect(screen.getByLabelText('Current location')).toHaveTextContent(/^\/catalog$/);
+  expect(screen.getByRole('searchbox', { name: 'Search products' })).toHaveValue('');
 });
 
 test('shows loading placeholders instead of invented products', () => {
@@ -318,7 +388,7 @@ test('late old refresh cannot undo PATCH but a newer server read can replace it'
   });
   expect(screen.getByText('Unavailable')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Refresh catalog' }));
-  expect(await screen.findByText('Available')).toBeInTheDocument();
+  expect(await screen.findByText('Available', { selector: '.badge' })).toBeInTheDocument();
   expect(screen.queryByText('Travel Mug is now unavailable.')).not.toBeInTheDocument();
 });
 
@@ -375,7 +445,42 @@ test('a late mutation from a previous identity cannot alter the replacement cata
   await act(async () => {
     finishPatch({ ...product, is_available: false, updated_at: '2026-10-21T13:00:00Z' });
   });
-  expect(screen.getByText('Available')).toBeInTheDocument();
+  expect(screen.getByText('Available', { selector: '.badge' })).toBeInTheDocument();
   expect(screen.queryByText('Travel Mug is now unavailable.')).not.toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Travel Mug' })).not.toBeInTheDocument();
+});
+
+test('filters by availability, alone and combined with a search', async () => {
+  const outOfStock = { ...product, id: 3, name: 'Insulated Mug', is_available: false };
+  getCatalog.mockImplementation(async (page, filters = {}) =>
+    filters.availability === 'unavailable'
+      ? response({ results: filters.q === 'jacket' ? [] : [outOfStock], count: filters.q ? 0 : 1 })
+      : response(),
+  );
+  renderPage();
+  await screen.findByRole('heading', { name: product.name });
+  const group = screen.getByRole('group', { name: 'Filter by availability' });
+  expect(within(group).getByRole('button', { name: 'All' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+
+  fireEvent.click(within(group).getByRole('button', { name: 'Out of stock' }));
+
+  expect(await screen.findByRole('heading', { name: 'Insulated Mug' })).toBeInTheDocument();
+  expect(getCatalog).toHaveBeenLastCalledWith(1, { availability: 'unavailable' });
+  expect(screen.getByLabelText('Current location')).toHaveTextContent(
+    '/catalog?availability=unavailable',
+  );
+  expect(screen.getByText('1 out-of-stock product')).toBeInTheDocument();
+
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search products' }), {
+    target: { value: 'jacket' },
+  });
+  expect(await screen.findByText('No out-of-stock products match “jacket”')).toBeInTheDocument();
+  expect(getCatalog).toHaveBeenLastCalledWith(1, { q: 'jacket', availability: 'unavailable' });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
+  expect(await screen.findByRole('heading', { name: product.name })).toBeInTheDocument();
+  expect(screen.getByLabelText('Current location')).toHaveTextContent(/^\/catalog$/);
 });

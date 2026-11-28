@@ -93,6 +93,24 @@ class SponsorOrganizationSerializer(serializers.ModelSerializer):
         return normalize_contact_phone(value)
 
 
+class SponsorPricingSerializer(serializers.ModelSerializer):
+    """The organization's point exchange rate, which only its sponsors see and change."""
+
+    points_per_dollar = serializers.IntegerField(
+        min_value=1,
+        max_value=100000,
+        error_messages={
+            'min_value': 'Enter a whole number from 1 to 100,000 points per dollar.',
+            'max_value': 'Enter a whole number from 1 to 100,000 points per dollar.',
+            'invalid': 'Enter a whole number from 1 to 100,000 points per dollar.',
+        },
+    )
+
+    class Meta:
+        model = SponsorCompany
+        fields = ('points_per_dollar',)
+
+
 class SponsorTeamMemberSerializer(serializers.ModelSerializer):
     """A sponsor user at the signed-in sponsor's company, for team management."""
 

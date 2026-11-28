@@ -34,8 +34,9 @@ class PointTransactionAdmin(admin.ModelAdmin):
         'sponsor',
         'changed_by_user',
         'changed_at',
+        'undone_at',
     )
-    list_filter = ('sponsor', 'changed_at')
+    list_filter = ('sponsor', 'changed_at', 'undone_at')
     list_select_related = ('driver', 'sponsor', 'changed_by_user')
     search_fields = (
         'driver__name',
@@ -43,7 +44,11 @@ class PointTransactionAdmin(admin.ModelAdmin):
         'changed_by_user__username',
         'reason',
     )
-    readonly_fields = ('changed_at',)
+    readonly_fields = ('changed_at', 'undone_at', 'undone_by_user')
+
+    def get_queryset(self, request):
+        # Administrators audit every change, including ones a sponsor undid.
+        return PointTransaction.all_objects.select_related(*self.list_select_related)
 
 
 @admin.register(SponsorBehavior)

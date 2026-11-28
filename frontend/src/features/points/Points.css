@@ -588,3 +588,16 @@
     padding: 0.7rem 0.85rem;
   }
 }
+
+.point-history-undo {
+  font-size: 0.75rem;
+  justify-self: start;
+  margin-top: 0.35rem;
+  padding: 0.2rem 0.65rem;
+}
+
+.point-history-undo-note {
+  color: var(--ink-3);
+  font-size: 0.72rem;
+  margin-top: 0.35rem;
+}

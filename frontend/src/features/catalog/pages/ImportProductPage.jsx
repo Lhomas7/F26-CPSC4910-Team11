@@ -91,6 +91,7 @@ function ImportProductContent({ identity }) {
       <PageHeader title="Import product" subtitle="Browse Fake Store API demo products" />
       <main className="catalog-content" aria-busy={busy}>
         <p className="banner">These are sample products. Price comes from Fake Store API; stock and external ordering are not verified.</p>
+        <p className="banner">Only products suitable for a general audience (rated G or PG) are shown and can be imported.</p>
         {!denied && <form className="catalog-provider-search" role="search" onSubmit={search}>
           <label htmlFor="catalog-provider-query">Search product names</label>
           <div className="catalog-toolbar-actions">

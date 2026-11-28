@@ -7,6 +7,7 @@ from .views import (
     DriverSponsorsView,
     DriverViewSet,
     PointHistoryView,
+    PointUndoView,
     SponsorBehaviorDetailView,
     SponsorBehaviorListView,
 )
@@ -19,6 +20,7 @@ urlpatterns = [
     path('driver/sponsors/apply/', DriverSponsorApplyView.as_view(), name='driver-sponsors-apply'),
     path('driver/sponsors/active/', ActiveSponsorView.as_view(), name='driver-sponsors-active'),
     path('points/', PointHistoryView.as_view(), name='point-history'),
+    path('points/<int:pk>/undo/', PointUndoView.as_view(), name='point-undo'),
     path('points/behaviors/', SponsorBehaviorListView.as_view(), name='point-behaviors'),
     path(
         'points/behaviors/<int:pk>/',

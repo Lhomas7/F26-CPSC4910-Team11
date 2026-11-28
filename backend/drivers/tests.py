@@ -21,6 +21,7 @@ from accounts.tests.common import enroll_totp
 
 from .models import (
     Driver,
+    DriverNote,
     DriverSponsorMembership,
     DriverStatusChange,
     PointTransaction,
@@ -1403,7 +1404,7 @@ class PersonalDataAccessTests(RoleScopedDriverTestData):
         )
         self.assertEqual(points.status_code, status.HTTP_404_NOT_FOUND)
 
-    def test_driver_records_carry_no_contact_details(self):
+    def test_contact_details_are_shown_only_to_the_drivers_own_sponsors(self):
         self.approved.phone_number = '+18645550123'
         self.approved.save(update_fields=['phone_number'])
         self.approved.user.email = 'avery@example.com'
@@ -1411,11 +1412,28 @@ class PersonalDataAccessTests(RoleScopedDriverTestData):
         self.client.force_authenticate(self.sponsor_user)
 
         row = self.client.get(self.detail_url(self.approved)).data
+        listed = {
+            driver['id']: driver for driver in self.client.get(reverse('driver-list')).data
+        }[self.approved.pk]
 
-        self.assertNotIn('email', row)
-        self.assertNotIn('phone_number', row)
-        self.assertNotIn('+18645550123', str(row))
-        self.assertNotIn('avery@example.com', str(row))
+        for record in (row, listed):
+            self.assertEqual(record['phone_number'], '+18645550123')
+            self.assertEqual(record['email'], 'avery@example.com')
+
+        self.client.force_authenticate(self.other_sponsor_user)
+        self.assertEqual(
+            self.client.get(self.detail_url(self.approved)).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        listed = self.client.get(reverse('driver-list')).data
+        self.assertNotIn('avery@example.com', str(listed))
+        self.assertNotIn('+18645550123', str(listed))
+        # Drivers never read each other's records.
+        self.client.force_authenticate(self.pending.user)
+        self.assertEqual(
+            self.client.get(self.detail_url(self.approved)).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
 
     def test_personal_data_responses_are_never_cached(self):
         self.client.force_authenticate(self.sponsor_user)
@@ -1555,3 +1573,370 @@ class SponsorBehaviorApiTests(RoleScopedDriverTestData):
         self.assertIn('kind', response.data)
         # The other kind still has room.
         self.assertEqual(self.create_as(self.sponsor_user, kind='bad').status_code, 201)
+
+
+class SponsorDriverProfileTests(RoleScopedDriverTestData):
+    """Sponsors keep a driver's name and phone current, plus their own org's details."""
+
+    def url(self, driver):
+        return reverse('driver-profile', kwargs={'pk': driver.pk})
+
+    def test_sponsor_updates_name_phone_and_org_details(self):
+        self.client.force_authenticate(self.sponsor_user)
+
+        response = self.client.patch(
+            self.url(self.approved),
+            {
+                'name': '  Avery   Q. Approved ',
+                'phone_number': '(864) 555-0199',
+                'employee_id': 'EMP-204',
+                'vehicle': 'Truck 12',
+                'hire_date': '2024-03-01',
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['name'], 'Avery Q. Approved')
+        self.assertEqual(response.data['phone_number'], '+18645550199')
+        self.assertEqual(response.data['employee_id'], 'EMP-204')
+        self.assertEqual(response.data['vehicle'], 'Truck 12')
+        self.assertEqual(response.data['hire_date'], '2024-03-01')
+        self.assertEqual(response.data['point_balance'], 40)
+        membership = DriverSponsorMembership.objects.get(driver=self.approved, sponsor=self.company)
+        self.assertEqual(membership.status, 'approved')
+        self.assertEqual(membership.employee_id, 'EMP-204')
+
+    def test_org_details_stay_with_the_organization_that_wrote_them(self):
+        add_membership(self.approved, self.other_company)
+        self.client.force_authenticate(self.sponsor_user)
+        self.client.patch(
+            self.url(self.approved), {'employee_id': 'SCOPE-1', 'vehicle': 'Rig A'}, format='json'
+        )
+
+        self.client.force_authenticate(self.other_sponsor_user)
+        row = self.client.get(reverse('driver-detail', kwargs={'pk': self.approved.pk})).data
+
+        self.assertEqual((row['employee_id'], row['vehicle'], row['hire_date']), ('', '', None))
+        other = DriverSponsorMembership.objects.get(
+            driver=self.approved, sponsor=self.other_company
+        )
+        self.assertEqual(other.employee_id, '')
+
+    def test_a_partial_update_leaves_other_details_alone(self):
+        self.approved.phone_number = '+18645550123'
+        self.approved.save(update_fields=['phone_number'])
+        self.client.force_authenticate(self.sponsor_user)
+
+        response = self.client.patch(self.url(self.pending), {'vehicle': 'Van 3'}, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['status'], 'pending')
+        self.approved.refresh_from_db()
+        self.assertEqual(self.approved.phone_number, '+18645550123')
+        self.assertEqual(self.client.patch(self.url(self.pending), {}, format='json').status_code, 400)
+
+    def test_invalid_details_are_rejected(self):
+        self.client.force_authenticate(self.sponsor_user)
+        for payload in (
+            {'name': '   '},
+            {'phone_number': '12'},
+            {'employee_id': 'x' * 51},
+            {'hire_date': '2999-01-01'},
+            {'hire_date': 'not a date'},
+        ):
+            with self.subTest(payload=payload):
+                response = self.client.patch(self.url(self.approved), payload, format='json')
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn(next(iter(payload)), response.data)
+        self.approved.refresh_from_db()
+        self.assertEqual(self.approved.name, 'Avery Approved')
+
+    def test_sponsors_cannot_edit_drivers_outside_their_organization(self):
+        self.client.force_authenticate(self.sponsor_user)
+
+        response = self.client.patch(self.url(self.outsider), {'name': 'Hijacked'}, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.outsider.refresh_from_db()
+        self.assertEqual(self.outsider.name, 'Casey Outsider')
+
+    def test_drivers_and_admins_cannot_use_the_sponsor_edit(self):
+        for user in (self.approved.user, self.admin_user):
+            with self.subTest(user=user.username):
+                self.client.force_authenticate(user)
+                response = self.client.patch(self.url(self.approved), {'name': 'X'}, format='json')
+                self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.approved.refresh_from_db()
+        self.assertEqual(self.approved.name, 'Avery Approved')
+
+    def test_admin_viewing_as_the_sponsor_cannot_edit(self):
+        self.client.force_login(self.admin_user)
+        started = self.client.post(
+            reverse('accounts:admin-impersonation-start', args=[self.sponsor_user.pk])
+        )
+        self.assertEqual(started.status_code, status.HTTP_200_OK)
+
+        response = self.client.patch(
+            self.url(self.approved), {'name': 'X'}, content_type='application/json'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+
+class PointUndoTests(RoleScopedDriverTestData):
+    """Sponsors undo their own adjustments; undone changes leave history and balances."""
+
+    def entry(self, change):
+        return PointTransaction.objects.get(
+            driver=self.approved, sponsor=self.company, point_change=change
+        )
+
+    def undo(self, entry):
+        return self.client.post(reverse('point-undo', kwargs={'pk': entry.pk}))
+
+    def history(self):
+        return self.client.get(reverse('point-history'), {'driver': self.approved.pk}).data
+
+    def detail(self):
+        return self.client.get(reverse('driver-detail', kwargs={'pk': self.approved.pk})).data
+
+    def test_undoing_an_award_removes_it_from_history_and_the_balance(self):
+        award = adjust_driver_points(
+            driver=self.approved,
+            changed_by_user=self.sponsor_user,
+            point_change=25,
+            reason='Entered by mistake',
+        ).transaction
+        self.client.force_authenticate(self.sponsor_user)
+
+        response = self.undo(award)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data, {'id': award.pk, 'balance': 40})
+        self.assertEqual(self.detail()['point_balance'], 40)
+        self.assertEqual([row['point_change'] for row in self.history()], [-10, 50])
+        award.refresh_from_db()
+        self.assertIsNotNone(award.undone_at)
+        self.assertEqual(award.undone_by_user, self.sponsor_user)
+        # The row is kept for auditing.
+        self.assertTrue(PointTransaction.all_objects.filter(pk=award.pk).exists())
+
+    def test_undoing_a_deduction_gives_the_points_back(self):
+        self.client.force_authenticate(self.sponsor_user)
+
+        response = self.undo(self.entry(-10))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['balance'], 50)
+        self.assertEqual(self.detail()['point_balance'], 50)
+        self.assertEqual([row['point_change'] for row in self.history()], [50])
+        self.assertEqual(self.approved.point_balance_for(self.company.pk), 50)
+
+    def test_the_driver_no_longer_sees_an_undone_change(self):
+        self.client.force_authenticate(self.sponsor_user)
+        self.undo(self.entry(-10))
+
+        self.client.force_authenticate(self.approved.user)
+        rows = self.client.get(reverse('point-history')).data
+
+        self.assertEqual([row['point_change'] for row in rows], [50])
+        self.assertTrue(all(row['can_undo'] is False for row in rows))
+        sponsors = self.client.get(reverse('driver-sponsors')).data['memberships']
+        self.assertEqual(sponsors[0]['point_balance'], 50)
+
+    def test_an_award_already_spent_cannot_be_undone(self):
+        adjust_driver_points(
+            driver=self.approved,
+            changed_by_user=self.sponsor_user,
+            point_change=-35,
+            reason='Spent most of it',
+        )
+        self.client.force_authenticate(self.sponsor_user)
+
+        response = self.undo(self.entry(50))
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data['code'], 'insufficient_points')
+        self.assertIsNone(self.entry(50).undone_at)
+        self.assertEqual(self.approved.point_balance_for(self.company.pk), 5)
+
+    def test_reward_purchases_cannot_be_undone(self):
+        from .services.points import spend_driver_points
+
+        purchase = spend_driver_points(
+            driver=self.approved, sponsor_id=self.company.pk, point_cost=5, reason='Travel Mug'
+        ).transaction
+        self.client.force_authenticate(self.sponsor_user)
+
+        rows = {row['id']: row['can_undo'] for row in self.history()}
+        response = self.undo(purchase)
+
+        self.assertFalse(rows[purchase.pk])
+        self.assertTrue(rows[self.entry(50).pk])
+        kinds = {row['id']: row['is_purchase'] for row in self.history()}
+        self.assertEqual((kinds[purchase.pk], kinds[self.entry(-10).pk]), (True, False))
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data['code'], 'not_an_adjustment')
+
+    def test_an_undo_cannot_be_repeated(self):
+        self.client.force_authenticate(self.sponsor_user)
+        deduction = self.entry(-10)
+        self.undo(deduction)
+
+        response = self.undo(deduction)
+
+        # Undone changes are invisible, so a second undo finds nothing.
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(self.approved.point_balance_for(self.company.pk), 50)
+
+    def test_other_organizations_changes_look_missing(self):
+        outsider_entry = PointTransaction.objects.get(driver=self.outsider)
+        self.client.force_authenticate(self.sponsor_user)
+
+        self.assertEqual(self.undo(outsider_entry).status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(
+            self.client.post(reverse('point-undo', kwargs={'pk': 999999})).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        outsider_entry.refresh_from_db()
+        self.assertIsNone(outsider_entry.undone_at)
+
+    def test_drivers_admins_and_view_as_cannot_undo(self):
+        deduction = self.entry(-10)
+        for user in (self.approved.user, self.admin_user):
+            with self.subTest(user=user.username):
+                self.client.force_authenticate(user)
+                self.assertEqual(self.undo(deduction).status_code, status.HTTP_403_FORBIDDEN)
+        self.client.force_authenticate(None)
+        self.client.force_login(self.admin_user)
+        self.client.post(
+            reverse('accounts:admin-impersonation-start', args=[self.sponsor_user.pk])
+        )
+        self.assertEqual(self.undo(deduction).status_code, status.HTTP_403_FORBIDDEN)
+        self.assertIsNone(self.entry(-10).undone_at)
+
+    def test_a_driver_with_undone_history_is_still_protected_from_deletion(self):
+        self.client.force_authenticate(self.sponsor_user)
+        self.undo(self.entry(-10))
+        self.undo(self.entry(50))
+        self.assertFalse(PointTransaction.objects.filter(driver=self.approved).exists())
+
+        with self.assertRaises(ProtectedError):
+            self.approved.delete()
+
+
+class DriverNoteTests(RoleScopedDriverTestData):
+    """Internal notes are shared inside one sponsor organization and nowhere else."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.colleague = get_user_model().objects.create_user(
+            username='scope.colleague', password='ExamplePassword123!', first_name='Robin'
+        )
+        SponsorAccount.objects.create(user=cls.colleague, company=cls.company)
+        enroll_totp(cls.colleague)
+
+    def url(self, driver=None):
+        return reverse('driver-notes', kwargs={'pk': (driver or self.approved).pk})
+
+    def note_url(self, note_id, driver=None):
+        return reverse(
+            'driver-delete-note', kwargs={'pk': (driver or self.approved).pk, 'note_id': note_id}
+        )
+
+    def write(self, body, user=None):
+        self.client.force_authenticate(user or self.sponsor_user)
+        return self.client.post(self.url(), {'body': body}, format='json')
+
+    def test_colleagues_at_the_same_organization_share_notes(self):
+        created = self.write('Prefers early routes.\r\n\r\n\r\n  Ask about   CDL renewal. ')
+
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(created.data['body'], 'Prefers early routes.\n\nAsk about CDL renewal.')
+        self.assertEqual(created.data['author_name'], 'Pat Sponsor')
+        self.assertTrue(created.data['is_author'])
+
+        self.client.force_authenticate(self.colleague)
+        notes = self.client.get(self.url()).data
+        self.assertEqual([note['id'] for note in notes], [created.data['id']])
+        self.assertFalse(notes[0]['is_author'])
+
+    def test_notes_are_newest_first_and_kept_per_driver(self):
+        first = self.write('First').data
+        second = self.write('Second').data
+        self.client.post(self.url(self.pending), {'body': 'Pending note'}, format='json')
+
+        notes = self.client.get(self.url()).data
+
+        self.assertEqual([note['id'] for note in notes], [second['id'], first['id']])
+
+    def test_other_organizations_and_drivers_never_see_notes(self):
+        add_membership(self.approved, self.other_company)
+        self.write('Internal only')
+
+        self.client.force_authenticate(self.other_sponsor_user)
+        self.assertEqual(self.client.get(self.url()).data, [])
+        self.assertEqual(
+            self.client.get(self.url(self.outsider)).status_code, status.HTTP_200_OK
+        )
+        for user in (self.approved.user, self.admin_user):
+            with self.subTest(user=user.username):
+                self.client.force_authenticate(user)
+                self.assertEqual(self.client.get(self.url()).status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_drivers_outside_the_organization_are_404(self):
+        self.client.force_authenticate(self.sponsor_user)
+        self.assertEqual(self.client.get(self.url(self.outsider)).status_code, 404)
+        self.assertEqual(
+            self.client.post(self.url(self.outsider), {'body': 'x'}, format='json').status_code,
+            404,
+        )
+
+    def test_blank_oversized_and_control_character_notes_are_rejected(self):
+        for body in ('   \n  ', 'x' * 2001, 'bad\x00note'):
+            with self.subTest(length=len(body)):
+                response = self.write(body)
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn('body', response.data)
+        self.assertFalse(DriverNote.objects.exists())
+
+    def test_only_the_author_can_delete_a_note(self):
+        note = self.write('Keep this').data
+
+        self.client.force_authenticate(self.colleague)
+        self.assertEqual(self.client.delete(self.note_url(note['id'])).status_code, 403)
+        self.client.force_authenticate(self.other_sponsor_user)
+        self.assertEqual(self.client.delete(self.note_url(note['id'])).status_code, 404)
+        self.client.force_authenticate(self.sponsor_user)
+        self.assertEqual(
+            self.client.delete(self.note_url(note['id'], driver=self.pending)).status_code, 404
+        )
+
+        self.assertEqual(self.client.delete(self.note_url(note['id'])).status_code, 204)
+        self.assertFalse(DriverNote.objects.exists())
+
+    def test_a_departed_authors_notes_remain(self):
+        self.write('Written before leaving')
+        self.sponsor_user.delete()
+
+        self.client.force_authenticate(self.colleague)
+        notes = self.client.get(self.url()).data
+
+        self.assertEqual(notes[0]['author_name'], 'Former sponsor user')
+
+    def test_admin_viewing_as_the_sponsor_can_read_but_not_write(self):
+        self.write('Existing')
+        self.client.force_authenticate(None)
+        self.client.force_login(self.admin_user)
+        self.client.post(
+            reverse('accounts:admin-impersonation-start', args=[self.sponsor_user.pk])
+        )
+
+        self.assertEqual(len(self.client.get(self.url()).json()), 1)
+        response = self.client.post(
+            self.url(), {'body': 'From admin'}, content_type='application/json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(DriverNote.objects.count(), 1)

@@ -52,6 +52,11 @@ export function getPointHistory({ driver, limit } = {}) {
   return request(`/points/${query ? `?${query}` : ''}`).then(readJson);
 }
 
+/** Undo one of your organization's point adjustments; it leaves history and the balance. */
+export function undoPointChange(transactionId) {
+  return request(`/points/${transactionId}/undo/`, { method: 'POST' }).then(readJson);
+}
+
 /** Reject a pending driver or drop an approved one; the server records the reason. */
 export function removeDriver(driverId, reason) {
   return request(`/sponsor/drivers/${driverId}/remove/`, { method: 'POST', body: { reason } }).then(
@@ -92,4 +97,29 @@ export function updateBehavior(behaviorId, data) {
 
 export function deleteBehavior(behaviorId) {
   return request(`/points/behaviors/${behaviorId}/`, { method: 'DELETE' }).then(readJson);
+}
+
+/** Change a driver's name or phone, or your organization's own details about them. */
+export function updateDriverProfile(driverId, data) {
+  return request(`/sponsor/drivers/${driverId}/profile/`, { method: 'PATCH', body: data }).then(
+    readJson,
+  );
+}
+
+/** Internal notes your organization keeps about a driver, newest first. */
+export function getDriverNotes(driverId) {
+  return request(`/sponsor/drivers/${driverId}/notes/`).then(readJson);
+}
+
+export function addDriverNote(driverId, body) {
+  return request(`/sponsor/drivers/${driverId}/notes/`, { method: 'POST', body: { body } }).then(
+    readJson,
+  );
+}
+
+/** Only the sponsor who wrote a note can delete it. */
+export function deleteDriverNote(driverId, noteId) {
+  return request(`/sponsor/drivers/${driverId}/notes/${noteId}/`, { method: 'DELETE' }).then(
+    readJson,
+  );
 }

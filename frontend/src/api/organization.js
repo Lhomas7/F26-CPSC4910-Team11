@@ -33,3 +33,15 @@ export function uploadBulkFile(file, { dryRun = false } = {}) {
   if (dryRun) body.append('dry_run', 'true');
   return request('/bulk-upload/', { method: 'POST', body }).then(readJson);
 }
+
+/** The signed-in sponsor's point exchange rate (points per US dollar). */
+export function getPricing() {
+  return request('/sponsor/organization/pricing/').then(readJson);
+}
+
+export function updatePricing(pointsPerDollar) {
+  return request('/sponsor/organization/pricing/', {
+    method: 'PATCH',
+    body: { points_per_dollar: pointsPerDollar },
+  }).then(readJson);
+}
