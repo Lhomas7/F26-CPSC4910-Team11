@@ -114,8 +114,42 @@ test('renders real products, organization context, pricing notice, and no future
   expect(screen.getByText(/Reward redemption is not available/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Add product/ })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Mark unavailable: Travel Mug' })).toBeInTheDocument();
-  expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+  expect(screen.getByRole('searchbox', { name: 'Search products' })).toBeInTheDocument();
   expect(screen.queryByRole('navigation', { name: 'Catalog pages' })).not.toBeInTheDocument();
+});
+
+test('searches the catalog by name, keeps the term in the URL, and starts at page 1', async () => {
+  getCatalog.mockImplementation(async (page, { q } = {}) =>
+    q
+      ? response({ results: [{ ...product, id: 2, name: 'Insulated Mug' }], count: 1 })
+      : response({ count: 30, next: 'http://test/?page=3' }),
+  );
+  renderPage('/catalog?page=2');
+  await screen.findByRole('heading', { name: product.name });
+
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search products' }), {
+    target: { value: '  mug ' },
+  });
+
+  expect(await screen.findByRole('heading', { name: 'Insulated Mug' })).toBeInTheDocument();
+  expect(getCatalog).toHaveBeenLastCalledWith(1, { q: 'mug' });
+  expect(screen.getByLabelText('Current location')).toHaveTextContent('/catalog?q=mug');
+  expect(screen.getByText('1 product matching “mug”')).toBeInTheDocument();
+});
+
+test('a search with no matches offers to clear it', async () => {
+  getCatalog.mockImplementation(async (page, { q } = {}) =>
+    q ? response({ results: [], count: 0 }) : response(),
+  );
+  renderPage('/catalog?q=zzz');
+
+  expect(await screen.findByText('No products match “zzz”')).toBeInTheDocument();
+  expect(screen.getByRole('searchbox', { name: 'Search products' })).toHaveValue('zzz');
+  fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+
+  expect(await screen.findByRole('heading', { name: product.name })).toBeInTheDocument();
+  expect(screen.getByLabelText('Current location')).toHaveTextContent(/^\/catalog$/);
+  expect(screen.getByRole('searchbox', { name: 'Search products' })).toHaveValue('');
 });
 
 test('shows loading placeholders instead of invented products', () => {

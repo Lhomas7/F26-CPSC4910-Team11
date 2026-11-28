@@ -6,6 +6,7 @@ import StatePanel from 'components/feedback/StatePanel';
 import { PlusIcon } from 'components/primitives/Icons';
 import CatalogPagination from '../components/CatalogPagination';
 import AvailabilityControl from '../components/AvailabilityControl';
+import CatalogFilters, { CatalogNoMatches } from '../components/CatalogFilters';
 import DeleteProductControl from '../components/DeleteProductControl';
 import ProductCard from '../components/ProductCard';
 import SponsorProductFooter from '../components/SponsorProductFooter';
@@ -13,6 +14,7 @@ import ProductGrid from '../components/ProductGrid';
 import ProviderRefreshControl from '../components/ProviderRefreshControl';
 import useCatalogPage from '../hooks/useCatalogPage';
 import useCatalogPagination from '../hooks/useCatalogPagination';
+import useCatalogSearch from '../hooks/useCatalogSearch';
 import CatalogSkeleton from '../components/CatalogSkeleton';
 import { withConfirmedAvailability } from '../utils/availability';
 import '../Catalog.css';
@@ -45,7 +47,10 @@ export default function SponsorCatalogPage({ identity }) {
     if (createdNotice) noticeRef.current?.focus();
   }, [createdNotice]);
   const { page, changePage, recoverPage } = useCatalogPagination();
-  const { data, status, error: loadError, reload } = useCatalogPage(page, recoverPage);
+  const search = useCatalogSearch();
+  const { data, status, error: loadError, reload } = useCatalogPage(page, recoverPage, {
+    q: search.q,
+  });
   const [accessError, setAccessError] = useState(null);
   const [deletedNotice, setDeletedNotice] = useState('');
   const [availability, setAvailability] = useState({ confirmed: {}, announcement: '' });
@@ -187,9 +192,7 @@ export default function SponsorCatalogPage({ identity }) {
         {visible && (
           <>
             <div className="catalog-toolbar">
-              <p className="catalog-count">
-                {visible.count} {visible.count === 1 ? 'product' : 'products'}
-              </p>
+              <CatalogFilters search={search} count={visible.count} />
               <div className="catalog-toolbar-actions">
                 <button className="button" type="button" disabled={busy} onClick={reload}>
                   {busy ? 'Refreshing…' : 'Refresh catalog'}
@@ -246,6 +249,8 @@ export default function SponsorCatalogPage({ identity }) {
                   })}
                 </ProductGrid>
               </section>
+            ) : search.q ? (
+              <CatalogNoMatches search={search} />
             ) : (
               <StatePanel title="No products yet">
                 <p>Products added by your organization will appear here.</p>

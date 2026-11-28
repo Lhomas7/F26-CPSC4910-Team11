@@ -10,6 +10,24 @@ from catalog.serializers import CatalogBrowseProductSerializer
 from catalog.services import browse_catalog
 
 
+MAX_SEARCH_LENGTH = 100
+# Filters only narrow the catalog browse_catalog() already scoped to the
+# caller's organization; none of them can choose which organization.
+ALLOWED_PARAMS = {'page', 'page_size', 'q'}
+
+
+def filter_catalog_products(products, params):
+    """Narrow a catalog by product name, before it is paged."""
+    query = ' '.join(params.get('q', '').split())
+    if len(query) > MAX_SEARCH_LENGTH:
+        raise ValidationError(
+            {'q': f'Search terms must be {MAX_SEARCH_LENGTH} characters or fewer.'}
+        )
+    if query:
+        products = products.filter(name__icontains=query)
+    return products
+
+
 class CatalogPagination(PageNumberPagination):
     page_size = 25
     page_size_query_param = 'page_size'
@@ -31,13 +49,14 @@ class CatalogBrowseView(APIView):
     def get(self, request):
         listing = browse_catalog(user=request.user, session=request.session)
         # Ownership filters are intentionally not part of this contract.
-        unknown = request.query_params.keys() - {'page', 'page_size'}
+        unknown = request.query_params.keys() - ALLOWED_PARAMS
         if unknown:
             raise ValidationError(
                 {key: 'This query parameter is not supported.' for key in sorted(unknown)}
             )
+        products = filter_catalog_products(listing.products, request.query_params)
         paginator = CatalogPagination()
-        page = paginator.paginate_queryset(listing.products, request, view=self)
+        page = paginator.paginate_queryset(products, request, view=self)
         rate = listing.sponsor.points_per_dollar
         response = paginator.get_paginated_response(
             CatalogBrowseProductSerializer(
