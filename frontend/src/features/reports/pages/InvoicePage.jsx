@@ -250,7 +250,13 @@ export default function InvoicePage() {
                 <p>Try a wider date range.</p>
               </StatePanel>
             ) : (
-              invoice.drivers.map((group) => <DriverInvoice key={group.driver.id} group={group} />)
+              invoice.drivers.map((group) => (
+                <DriverInvoice
+                  key={group.driver.id}
+                  group={group}
+                  rate={invoice.fee_rate_percent}
+                />
+              ))
             )}
             <div className="card invoice-total">
               <span>Invoice total</span>
@@ -263,7 +269,7 @@ export default function InvoicePage() {
   );
 }
 
-function DriverInvoice({ group }) {
+function DriverInvoice({ group, rate }) {
   const headingId = `invoice-driver-${group.driver.id}`;
   return (
     <section className="invoice-driver" aria-labelledby={headingId}>
@@ -273,7 +279,8 @@ function DriverInvoice({ group }) {
         </h3>
         <p>
           {group.sale_count.toLocaleString('en-US')} {group.sale_count === 1 ? 'sale' : 'sales'} ·
-          Subtotal <strong>{money(group.subtotal_usd)}</strong>
+          Subtotal <strong>{money(group.subtotal_usd)}</strong> · Fee ({Number(rate)}%){' '}
+          <strong>{money(group.fee_usd, 4)}</strong>
         </p>
       </header>
       <div className="card reports-table-card">

@@ -27,6 +27,11 @@ def _usd(value):
     return format(value, '.2f')
 
 
+def _fee(value):
+    """The project fee keeps fractional cents, like the sales report's project share."""
+    return format(value, '.4f')
+
+
 def _when(value):
     return value.astimezone(UTC).strftime('%Y-%m-%d %H:%M')
 
@@ -41,11 +46,13 @@ def invoice_data(invoice):
         'generated_at': invoice.generated_at.isoformat(timespec='seconds'),
         'sale_count': invoice.sale_count,
         'total_usd': _usd(invoice.total_usd),
+        'fee_rate_percent': str(invoice.fee_rate_percent),
         'drivers': [
             {
                 'driver': {'id': group.driver_id, 'name': group.name, 'username': group.username},
                 'sale_count': group.sale_count,
                 'subtotal_usd': _usd(group.subtotal_usd),
+                'fee_usd': _fee(group.fee_usd),
                 'items': [
                     {
                         'reference': line.reference,
@@ -112,6 +119,18 @@ def invoice_csv_response(invoice):
                 _usd(group.subtotal_usd),
             )
         )
+        writer.writerow(
+            (
+                _safe_csv_cell(f'Fee ({invoice.fee_rate_percent}%): {group.name}'),
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                _fee(group.fee_usd),
+            )
+        )
     writer.writerow(('Invoice total', '', '', '', '', '', '', _usd(invoice.total_usd)))
     return response
 
@@ -123,12 +142,14 @@ def _print_context(invoice):
         'generated': invoice.generated_at.strftime('%Y-%m-%d %H:%M:%S UTC'),
         'sale_count': invoice.sale_count,
         'total': _usd(invoice.total_usd),
+        'fee_rate': invoice.fee_rate_percent,
         'drivers': [
             {
                 'name': group.name,
                 'username': group.username,
                 'sale_count': group.sale_count,
                 'subtotal': _usd(group.subtotal_usd),
+                'fee': _fee(group.fee_usd),
                 'lines': [
                     {
                         'reference': line.reference,
@@ -210,6 +231,16 @@ def invoice_pdf_response(invoice):
                 Paragraph(f'<b>${group["subtotal"]}</b>', number),
             ]
         )
+        rows.append(
+            [
+                Paragraph(f'Fee ({context["fee_rate"]}%)', heading),
+                '',
+                '',
+                '',
+                '',
+                Paragraph(f'<b>${group["fee"]}</b>', number),
+            ]
+        )
         table = LongTable(
             rows,
             colWidths=[document.width * fraction for fraction in widths],
@@ -220,8 +251,8 @@ def invoice_pdf_response(invoice):
             TableStyle(
                 [
                     ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#e1efe8')),
-                    ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#e1efe8')),
-                    ('LINEABOVE', (0, -1), (-1, -1), 0.75, colors.HexColor('#709080')),
+                    ('BACKGROUND', (0, -2), (-1, -1), colors.HexColor('#e1efe8')),
+                    ('LINEABOVE', (0, -2), (-1, -2), 0.75, colors.HexColor('#709080')),
                     ('VALIGN', (0, 0), (-1, -1), 'TOP'),
                     ('TOPPADDING', (0, 0), (-1, -1), 5),
                     ('BOTTOMPADDING', (0, 0), (-1, -1), 5),

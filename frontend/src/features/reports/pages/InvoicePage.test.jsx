@@ -12,11 +12,13 @@ const invoice = {
   end_date: '2026-11-30',
   sale_count: 3,
   total_usd: '82.45',
+  fee_rate_percent: '1.00',
   drivers: [
     {
       driver: { id: 8, name: 'Alice Driver', username: 'alice.driver' },
       sale_count: 2,
       subtotal_usd: '64.95',
+      fee_usd: '0.6495',
       items: [
         {
           reference: 'ALICE-1',
@@ -40,6 +42,7 @@ const invoice = {
       driver: { id: 9, name: 'Bob Driver', username: 'bob.driver' },
       sale_count: 1,
       subtotal_usd: '17.50',
+      fee_usd: '0.1750',
       items: [
         {
           reference: 'BOB-1',
@@ -101,8 +104,11 @@ test('shows each driver’s items, prices, and subtotal', async () => {
   expect(within(alice).getByText('Travel Mug')).toBeInTheDocument();
   expect(within(alice).getByText('$20.00')).toBeInTheDocument();
   expect(within(alice).getByText('$64.95')).toBeInTheDocument();
+  expect(within(alice).getByText(/Fee \(1%\)/)).toBeInTheDocument();
+  expect(within(alice).getByText('$0.6495')).toBeInTheDocument();
   const bob = screen.getByRole('region', { name: /Bob Driver/ });
   expect(within(bob).getByText('Road Atlas')).toBeInTheDocument();
+  expect(within(bob).getByText('$0.1750')).toBeInTheDocument();
   expect(screen.getByText('$82.45')).toBeInTheDocument();
   expect(screen.getByText(/Nov 1, 2026 – Nov 30, 2026 · 3 sales/)).toBeInTheDocument();
 });

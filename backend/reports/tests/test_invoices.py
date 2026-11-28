@@ -19,7 +19,9 @@ def at(month, day):
     return datetime(2026, month, day, 14, 0, tzinfo=timezone.get_current_timezone())
 
 
-class InvoiceApiTests(APITestCase):
+class InvoiceTestData(APITestCase):
+    """Sales for two sponsors; Alpha's invoice is the one under test."""
+
     url = reverse('reports:invoice')
     export_url = reverse('reports:invoice-export')
 
@@ -99,6 +101,8 @@ class InvoiceApiTests(APITestCase):
         self.assertEqual(response.status_code, 200, response.data)
         return response.data
 
+
+class InvoiceApiTests(InvoiceTestData):
     def test_items_and_prices_are_grouped_by_driver(self):
         data = self.invoice()
 
@@ -221,3 +225,44 @@ class InvoiceApiTests(APITestCase):
         self.assertEqual(empty.status_code, 200)
         bad = self.client.get(self.export_url, {'sponsor_id': self.alpha.pk, 'file_format': 'xlsx'})
         self.assertEqual(bad.status_code, 400)
+
+
+class InvoiceDriverFeeTests(InvoiceTestData):
+    """Each driver's group shows the project's 1% fee on their purchases."""
+
+    def test_each_driver_has_a_fee_from_their_sales(self):
+        data = self.invoice()
+        self.assertEqual(data['fee_rate_percent'], '1.00')
+        fees = {group['driver']['name']: group['fee_usd'] for group in data['drivers']}
+        # Alice: 1% of $64.95. Bob: 1% of $10.00 + $7.50 (the unitemized sale counts too).
+        self.assertEqual(fees, {'Alice Driver': '0.6495', 'Bob Driver': '0.1750'})
+
+    def test_fee_uses_the_share_recorded_on_each_sale(self):
+        expected = sum(
+            CompletedSale.objects.filter(sponsor=self.alpha, driver=self.alice).values_list(
+                'project_share_usd', flat=True
+            ),
+            Decimal('0'),
+        )
+        self.assertEqual(Decimal(self.invoice()['drivers'][0]['fee_usd']), expected)
+
+    def test_fee_follows_the_billing_period(self):
+        data = self.invoice(start_date='2026-11-10')
+        self.assertEqual(
+            [(g['driver']['name'], g['fee_usd']) for g in data['drivers']],
+            [('Alice Driver', '0.4495'), ('Bob Driver', '0.0750')],
+        )
+
+    def test_exports_show_each_drivers_fee(self):
+        params = {'sponsor_id': self.alpha.pk}
+        csv_response = self.client.get(self.export_url, {**params, 'file_format': 'csv'})
+        rows = list(csv.reader(StringIO(csv_response.content.decode('utf-8-sig'))))
+        self.assertIn(['Fee (1.00%): Alice Driver', '', '', '', '', '', '', '0.6495'], rows)
+        self.assertIn(['Fee (1.00%): Bob Driver', '', '', '', '', '', '', '0.1750'], rows)
+
+        html = self.client.get(self.export_url, {**params, 'file_format': 'html'})
+        self.assertContains(html, 'Fee (1.00%)')
+        self.assertContains(html, '$0.6495')
+
+        pdf = self.client.get(self.export_url, {**params, 'file_format': 'pdf'})
+        self.assertEqual(pdf.status_code, 200)

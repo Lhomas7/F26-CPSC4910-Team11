@@ -9,7 +9,7 @@ from rest_framework.exceptions import ValidationError
 
 from accounts.models import SponsorCompany
 
-from .models import CompletedSale
+from .models import PROJECT_SHARE_RATE, CompletedSale
 from .services import _date, _positive_id
 
 CENT = Decimal('0.01')
@@ -46,6 +46,9 @@ class DriverInvoice:
     sale_count: int = 0
     # The recorded sale amounts, which are what the sponsor owes for.
     subtotal_usd: Decimal = Decimal('0.00')
+    # The project's fee on this driver's purchases: the 1% share stored on each
+    # sale, kept to four places so per-driver fees add up exactly.
+    fee_usd: Decimal = Decimal('0.0000')
 
 
 @dataclass(frozen=True)
@@ -61,6 +64,10 @@ class Invoice:
     @property
     def total_usd(self):
         return sum((driver.subtotal_usd for driver in self.drivers), Decimal('0.00'))
+
+    @property
+    def fee_rate_percent(self):
+        return (PROJECT_SHARE_RATE * 100).quantize(Decimal('0.01'))
 
     @property
     def period(self):
@@ -139,4 +146,5 @@ def build_invoice(scope):
         group.lines.extend(_sale_lines(sale))
         group.sale_count += 1
         group.subtotal_usd += sale.gross_amount_usd
+        group.fee_usd += sale.project_share_usd
     return Invoice(scope, datetime.now(UTC), list(drivers.values()))

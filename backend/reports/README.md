@@ -37,8 +37,10 @@ provide development records. No external store order or fulfillment is implied.
 
 - `GET /api/reports/invoices/?sponsor_id=` builds one Sponsor's invoice:
   every completed sale, grouped by Driver, with each purchased item's name, unit
-  price, quantity, and line total, plus a subtotal per Driver and an invoice
-  total. Optional `start_date` and `end_date` set the billing period (same rules
+  price, quantity, and line total, plus a subtotal and fee per Driver and an
+  invoice total. A Driver's fee (`fee_usd`) is the sum of the one-percent
+  `project_share_usd` stored on their sales, kept to four decimal places like
+  the sales report; `fee_rate_percent` gives the rate. Optional `start_date` and `end_date` set the billing period (same rules
   as above). Prices come from the `RedemptionItem` snapshot taken at checkout,
   and subtotals are the recorded sale amounts. A sale with no item snapshot
   (such as local demo data) is listed as one unitemized line.

@@ -49,7 +49,10 @@
               <td class="number">${{ line.unit_price }}</td><td class="number">{{ line.quantity }}</td><td class="number">${{ line.line_total }}</td></tr>
             {% endfor %}
           </tbody>
-          <tfoot><tr><th scope="row" colspan="5">Subtotal ({{ group.sale_count }} sale{{ group.sale_count|pluralize }})</th><td class="number">${{ group.subtotal }}</td></tr></tfoot>
+          <tfoot>
+            <tr><th scope="row" colspan="5">Subtotal ({{ group.sale_count }} sale{{ group.sale_count|pluralize }})</th><td class="number">${{ group.subtotal }}</td></tr>
+            <tr><th scope="row" colspan="5">Fee ({{ fee_rate }}%)</th><td class="number">${{ group.fee }}</td></tr>
+          </tfoot>
         </table>
       </div>
     </section>
