@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 import { useAuth } from 'auth/AuthContext';
 import * as api from 'api';
+import { ApiError } from 'api/client';
 import DriverDetailPage from './DriverDetailPage';
 
 jest.mock('auth/AuthContext');
@@ -209,4 +210,57 @@ test('dropping an approved driver shows server reason errors', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Reasons must be 500 characters or fewer.',
   );
+});
+
+test('edits driver details and shows only the changed fields being sent', async () => {
+  api.updateDriverProfile.mockResolvedValue({
+    ...driver,
+    phone_number: '+18645550199',
+    employee_id: 'EMP-204',
+    hire_date: '2024-03-01',
+  });
+  renderDetail();
+
+  const details = await screen.findByRole('region', { name: 'Driver details' });
+  expect(within(details).getAllByText('Not recorded')).toHaveLength(4);
+  fireEvent.click(within(details).getByRole('button', { name: 'Edit details' }));
+
+  const dialog = await screen.findByRole('dialog', { name: 'Edit Jamie Rivera' });
+  fireEvent.change(within(dialog).getByLabelText('Phone'), {
+    target: { value: '864-555-0199' },
+  });
+  fireEvent.change(within(dialog).getByLabelText('Employee ID'), { target: { value: 'EMP-204' } });
+  fireEvent.change(within(dialog).getByLabelText('Hire date'), { target: { value: '2024-03-01' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save details' }));
+
+  await waitFor(() =>
+    expect(api.updateDriverProfile).toHaveBeenCalledWith(7, {
+      phone_number: '864-555-0199',
+      employee_id: 'EMP-204',
+      hire_date: '2024-03-01',
+    }),
+  );
+  expect(await screen.findByText("Jamie Rivera's details were saved.")).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(within(details).getByText('EMP-204')).toBeInTheDocument();
+  expect(within(details).getByText('Mar 1, 2024')).toBeInTheDocument();
+  expect(within(details).getByRole('link', { name: '+18645550199' })).toHaveAttribute(
+    'href',
+    'tel:+18645550199',
+  );
+});
+
+test('shows server field errors in the edit dialog', async () => {
+  api.updateDriverProfile.mockRejectedValue(
+    new ApiError('Bad request', 400, { phone_number: ['Enter a valid phone number.'] }),
+  );
+  renderDetail();
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Edit Jamie Rivera' });
+  fireEvent.change(within(dialog).getByLabelText('Phone'), { target: { value: '12' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save details' }));
+
+  expect(await within(dialog).findByText('Enter a valid phone number.')).toBeInTheDocument();
+  expect(within(dialog).getByLabelText('Phone')).toHaveAttribute('aria-invalid', 'true');
 });

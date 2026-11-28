@@ -1197,3 +1197,89 @@
 .driver-alert-settings dd {
   margin: 0;
 }
+
+.edit-driver-dialog form {
+  gap: 0.75rem;
+}
+
+.edit-driver-field {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.edit-driver-field input {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  color: var(--ink);
+  font-size: 0.9rem;
+  padding: 0.5rem 0.7rem;
+  width: 100%;
+}
+
+.edit-driver-field input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  outline: 0;
+}
+
+.edit-driver-field input[aria-invalid='true'] {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+
+.edit-driver-field small.error {
+  color: var(--danger-ink);
+}
+
+.driver-details {
+  overflow: hidden;
+}
+
+.driver-details > header {
+  align-items: center;
+  border-bottom: 1px solid var(--line-soft);
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  padding: 0.9rem 1.15rem;
+}
+
+.driver-details h2,
+.driver-details header p {
+  margin: 0;
+}
+
+.driver-details h2 {
+  font-size: 0.95rem;
+}
+
+.driver-details header p {
+  color: var(--ink-2);
+  font-size: 0.78rem;
+  margin-top: 0.2rem;
+}
+
+.driver-details-list {
+  display: grid;
+  gap: 0.75rem 1.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  margin: 0;
+  padding: 1.05rem 1.15rem;
+}
+
+.driver-details-list dt {
+  color: var(--ink-3);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.driver-details-list dd {
+  margin: 0.15rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.driver-details-list dd.is-empty {
+  color: var(--ink-3);
+}

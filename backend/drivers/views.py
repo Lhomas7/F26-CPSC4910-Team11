@@ -1,3 +1,6 @@
+import logging
+
+from django.db import transaction
 from django.db.models import IntegerField, OuterRef, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 from django.utils.decorators import method_decorator
@@ -28,6 +31,7 @@ from .serializers import (
     PointTransactionSerializer,
     SponsorBehaviorSerializer,
     SponsorDriverAlertSerializer,
+    SponsorDriverProfileSerializer,
 )
 from .services import (
     DriverMembershipError,
@@ -40,6 +44,8 @@ from .services import (
 )
 
 MAX_POINT_HISTORY_LIMIT = 200
+
+logger = logging.getLogger(__name__)
 
 
 @method_decorator(never_cache, name='dispatch')
@@ -60,9 +66,9 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         company_id = self.request.user.sponsor_account.company_id
-        membership_status = DriverSponsorMembership.objects.filter(
+        membership = DriverSponsorMembership.objects.filter(
             driver=OuterRef('pk'), sponsor_id=company_id
-        ).values('status')[:1]
+        )
         sponsor_balance = (
             PointTransaction.objects.filter(driver=OuterRef('pk'), sponsor_id=company_id)
             .values('driver')
@@ -76,7 +82,10 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
             )
             .select_related('user')
             .annotate(
-                membership_status=Subquery(membership_status),
+                membership_status=Subquery(membership.values('status')[:1]),
+                membership_employee_id=Subquery(membership.values('employee_id')[:1]),
+                membership_vehicle=Subquery(membership.values('vehicle')[:1]),
+                membership_hire_date=Subquery(membership.values('hire_date')[:1]),
                 calculated_point_balance=Coalesce(
                     Subquery(sponsor_balance, output_field=IntegerField()),
                     Value(0),
@@ -121,6 +130,29 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
             },
             status=status.HTTP_201_CREATED,
         )
+
+    @action(detail=True, methods=['patch'])
+    def profile(self, request, pk=None):
+        """Change a driver's name or phone, or this organization's own details about them."""
+        if getattr(request, 'impersonation_active', False):
+            raise PermissionDenied("Stop viewing as this user before changing a driver's details.")
+        driver = self.get_object()
+        serializer = SponsorDriverProfileSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        company_id = request.user.sponsor_account.company_id
+        with transaction.atomic():
+            locked_driver = Driver.objects.select_for_update().get(pk=driver.pk)
+            membership = DriverSponsorMembership.objects.select_for_update().get(
+                driver=locked_driver, sponsor_id=company_id
+            )
+            serializer.save(driver=locked_driver, membership=membership)
+        logger.info(
+            'Sponsor user %s changed %s for driver %s.',
+            request.user.pk,
+            ', '.join(sorted(serializer.validated_data)),
+            driver.pk,
+        )
+        return Response(self.get_serializer(self.get_queryset().get(pk=driver.pk)).data)
 
     @action(detail=True, methods=['get', 'patch'])
     def alerts(self, request, pk=None):

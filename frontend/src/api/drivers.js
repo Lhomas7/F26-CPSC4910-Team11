@@ -93,3 +93,10 @@ export function updateBehavior(behaviorId, data) {
 export function deleteBehavior(behaviorId) {
   return request(`/points/behaviors/${behaviorId}/`, { method: 'DELETE' }).then(readJson);
 }
+
+/** Change a driver's name or phone, or your organization's own details about them. */
+export function updateDriverProfile(driverId, data) {
+  return request(`/sponsor/drivers/${driverId}/profile/`, { method: 'PATCH', body: data }).then(
+    readJson,
+  );
+}

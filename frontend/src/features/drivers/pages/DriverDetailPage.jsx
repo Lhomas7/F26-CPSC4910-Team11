@@ -9,6 +9,7 @@ import Avatar from 'components/primitives/Avatar';
 import useApiRequest from 'hooks/useApiRequest';
 import { PointHistoryList } from 'features/points';
 import DriverAlertsPanel from '../components/DriverAlertsPanel';
+import EditDriverDialog from '../components/EditDriverDialog';
 import PointAdjustmentPanel from '../components/PointAdjustmentPanel';
 import RemoveDriverDialog from '../components/RemoveDriverDialog';
 import '../Drivers.css';
@@ -20,6 +21,7 @@ export default function DriverDetailPage() {
   const [saving, setSaving] = useState(false);
   const [approveError, setApproveError] = useState('');
   const [removing, setRemoving] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState('');
 
   const {
@@ -67,11 +69,14 @@ export default function DriverDetailPage() {
       <PageHeader
         title={title}
         subtitle="Enrollment, points, and history"
-        actions={status === 'ready' && driver && (
-          <Link className="button" to={`/drivers/${driver.id}/purchases`}>
-            Purchase history
-          </Link>
-        )}
+        actions={
+          status === 'ready' &&
+          driver && (
+            <Link className="button" to={`/drivers/${driver.id}/purchases`}>
+              Purchase history
+            </Link>
+          )
+        }
         breadcrumb={
           <>
             <Link to="/drivers">Drivers</Link> / {breadcrumbName}
@@ -125,10 +130,26 @@ export default function DriverDetailPage() {
               }}
               onRetryHistory={loadHistory}
               onRemove={() => setRemoving(true)}
+              onEdit={() => {
+                setNotice('');
+                setEditing(true);
+              }}
             />
           </>
         )}
       </main>
+
+      {editing && (
+        <EditDriverDialog
+          driver={driver}
+          onSaved={(updated) => {
+            setDriver(updated);
+            setEditing(false);
+            setNotice(`${updated.name}'s details were saved.`);
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      )}
 
       {removing && (
         <RemoveDriverDialog
@@ -151,6 +172,7 @@ function DriverWorkspace({
   onAdjust,
   onRetryHistory,
   onRemove,
+  onEdit,
 }) {
   const pointBalance = Number(driver.point_balance ?? 0);
   const approved = driver.status === 'approved';
@@ -194,6 +216,8 @@ function DriverWorkspace({
           </div>
         </div>
       </section>
+
+      <DriverDetailsCard driver={driver} onEdit={onEdit} />
 
       {!approved && (
         <>
@@ -307,6 +331,42 @@ function DriverWorkspace({
         </section>
       )}
     </>
+  );
+}
+
+const hireDateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+
+function DriverDetailsCard({ driver, onEdit }) {
+  const hireDate = driver.hire_date ? new Date(`${driver.hire_date}T00:00:00Z`) : null;
+  const rows = [
+    [
+      'Phone',
+      driver.phone_number && <a href={`tel:${driver.phone_number}`}>{driver.phone_number}</a>,
+    ],
+    ['Employee ID', driver.employee_id],
+    ['Vehicle or route', driver.vehicle],
+    ['Hire date', hireDate && hireDateFormat.format(hireDate)],
+  ];
+  return (
+    <section className="card driver-details" aria-labelledby="driver-details-heading">
+      <header>
+        <div>
+          <h2 id="driver-details-heading">Driver details</h2>
+          <p>Employee ID, vehicle, and hire date are only visible to your organization.</p>
+        </div>
+        <button className="button" type="button" onClick={onEdit}>
+          Edit details
+        </button>
+      </header>
+      <dl className="driver-details-list">
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd className={value ? '' : 'is-empty'}>{value || 'Not recorded'}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 

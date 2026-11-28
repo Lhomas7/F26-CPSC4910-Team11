@@ -1403,7 +1403,7 @@ class PersonalDataAccessTests(RoleScopedDriverTestData):
         )
         self.assertEqual(points.status_code, status.HTTP_404_NOT_FOUND)
 
-    def test_driver_records_carry_no_contact_details(self):
+    def test_driver_records_show_the_phone_only_to_the_drivers_own_sponsors(self):
         self.approved.phone_number = '+18645550123'
         self.approved.save(update_fields=['phone_number'])
         self.approved.user.email = 'avery@example.com'
@@ -1412,10 +1412,16 @@ class PersonalDataAccessTests(RoleScopedDriverTestData):
 
         row = self.client.get(self.detail_url(self.approved)).data
 
+        # The sponsor needs the phone to keep a driver's details current.
+        self.assertEqual(row['phone_number'], '+18645550123')
         self.assertNotIn('email', row)
-        self.assertNotIn('phone_number', row)
-        self.assertNotIn('+18645550123', str(row))
         self.assertNotIn('avery@example.com', str(row))
+
+        self.client.force_authenticate(self.other_sponsor_user)
+        self.assertEqual(
+            self.client.get(self.detail_url(self.approved)).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
 
     def test_personal_data_responses_are_never_cached(self):
         self.client.force_authenticate(self.sponsor_user)
@@ -1555,3 +1561,112 @@ class SponsorBehaviorApiTests(RoleScopedDriverTestData):
         self.assertIn('kind', response.data)
         # The other kind still has room.
         self.assertEqual(self.create_as(self.sponsor_user, kind='bad').status_code, 201)
+
+
+class SponsorDriverProfileTests(RoleScopedDriverTestData):
+    """Sponsors keep a driver's name and phone current, plus their own org's details."""
+
+    def url(self, driver):
+        return reverse('driver-profile', kwargs={'pk': driver.pk})
+
+    def test_sponsor_updates_name_phone_and_org_details(self):
+        self.client.force_authenticate(self.sponsor_user)
+
+        response = self.client.patch(
+            self.url(self.approved),
+            {
+                'name': '  Avery   Q. Approved ',
+                'phone_number': '(864) 555-0199',
+                'employee_id': 'EMP-204',
+                'vehicle': 'Truck 12',
+                'hire_date': '2024-03-01',
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['name'], 'Avery Q. Approved')
+        self.assertEqual(response.data['phone_number'], '+18645550199')
+        self.assertEqual(response.data['employee_id'], 'EMP-204')
+        self.assertEqual(response.data['vehicle'], 'Truck 12')
+        self.assertEqual(response.data['hire_date'], '2024-03-01')
+        self.assertEqual(response.data['point_balance'], 40)
+        membership = DriverSponsorMembership.objects.get(driver=self.approved, sponsor=self.company)
+        self.assertEqual(membership.status, 'approved')
+        self.assertEqual(membership.employee_id, 'EMP-204')
+
+    def test_org_details_stay_with_the_organization_that_wrote_them(self):
+        add_membership(self.approved, self.other_company)
+        self.client.force_authenticate(self.sponsor_user)
+        self.client.patch(
+            self.url(self.approved), {'employee_id': 'SCOPE-1', 'vehicle': 'Rig A'}, format='json'
+        )
+
+        self.client.force_authenticate(self.other_sponsor_user)
+        row = self.client.get(reverse('driver-detail', kwargs={'pk': self.approved.pk})).data
+
+        self.assertEqual((row['employee_id'], row['vehicle'], row['hire_date']), ('', '', None))
+        other = DriverSponsorMembership.objects.get(
+            driver=self.approved, sponsor=self.other_company
+        )
+        self.assertEqual(other.employee_id, '')
+
+    def test_a_partial_update_leaves_other_details_alone(self):
+        self.approved.phone_number = '+18645550123'
+        self.approved.save(update_fields=['phone_number'])
+        self.client.force_authenticate(self.sponsor_user)
+
+        response = self.client.patch(self.url(self.pending), {'vehicle': 'Van 3'}, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['status'], 'pending')
+        self.approved.refresh_from_db()
+        self.assertEqual(self.approved.phone_number, '+18645550123')
+        self.assertEqual(self.client.patch(self.url(self.pending), {}, format='json').status_code, 400)
+
+    def test_invalid_details_are_rejected(self):
+        self.client.force_authenticate(self.sponsor_user)
+        for payload in (
+            {'name': '   '},
+            {'phone_number': '12'},
+            {'employee_id': 'x' * 51},
+            {'hire_date': '2999-01-01'},
+            {'hire_date': 'not a date'},
+        ):
+            with self.subTest(payload=payload):
+                response = self.client.patch(self.url(self.approved), payload, format='json')
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn(next(iter(payload)), response.data)
+        self.approved.refresh_from_db()
+        self.assertEqual(self.approved.name, 'Avery Approved')
+
+    def test_sponsors_cannot_edit_drivers_outside_their_organization(self):
+        self.client.force_authenticate(self.sponsor_user)
+
+        response = self.client.patch(self.url(self.outsider), {'name': 'Hijacked'}, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.outsider.refresh_from_db()
+        self.assertEqual(self.outsider.name, 'Casey Outsider')
+
+    def test_drivers_and_admins_cannot_use_the_sponsor_edit(self):
+        for user in (self.approved.user, self.admin_user):
+            with self.subTest(user=user.username):
+                self.client.force_authenticate(user)
+                response = self.client.patch(self.url(self.approved), {'name': 'X'}, format='json')
+                self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.approved.refresh_from_db()
+        self.assertEqual(self.approved.name, 'Avery Approved')
+
+    def test_admin_viewing_as_the_sponsor_cannot_edit(self):
+        self.client.force_login(self.admin_user)
+        started = self.client.post(
+            reverse('accounts:admin-impersonation-start', args=[self.sponsor_user.pk])
+        )
+        self.assertEqual(started.status_code, status.HTTP_200_OK)
+
+        response = self.client.patch(
+            self.url(self.approved), {'name': 'X'}, content_type='application/json'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)

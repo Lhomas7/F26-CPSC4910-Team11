@@ -85,6 +85,11 @@ class DriverSponsorMembership(models.Model):
         related_name='driver_memberships',
     )
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=PENDING)
+    # Details only this sponsor organization keeps about the driver. They are
+    # never shown to the driver's other sponsors. Blank means not recorded.
+    employee_id = models.CharField(max_length=50, blank=True)
+    vehicle = models.CharField(max_length=100, blank=True)
+    hire_date = models.DateField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

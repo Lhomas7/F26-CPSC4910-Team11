@@ -1,6 +1,9 @@
+from django.utils import timezone
 from rest_framework import serializers
 
+from accounts.input_cleaning import HumanTextField
 from accounts.models import SponsorDriverAlert
+from accounts.serializers.sponsor_organization import normalize_contact_phone
 from accounts.serializers.registration import SponsorIdsField
 
 from .models import (
@@ -26,6 +29,10 @@ class DriverSerializer(serializers.ModelSerializer):
     sponsor_name = serializers.SerializerMethodField()
     status = serializers.CharField(source='membership_status', read_only=True)
     point_balance = serializers.IntegerField(source='calculated_point_balance', read_only=True)
+    # This organization's own details about the driver, from its membership.
+    employee_id = serializers.CharField(source='membership_employee_id', read_only=True)
+    vehicle = serializers.CharField(source='membership_vehicle', read_only=True)
+    hire_date = serializers.DateField(source='membership_hire_date', read_only=True)
 
     class Meta:
         model = Driver
@@ -34,10 +41,14 @@ class DriverSerializer(serializers.ModelSerializer):
             'user',
             'username',
             'name',
+            'phone_number',
             'sponsor',
             'sponsor_name',
             'status',
             'point_balance',
+            'employee_id',
+            'vehicle',
+            'hire_date',
         ]
         read_only_fields = fields
 
@@ -46,6 +57,55 @@ class DriverSerializer(serializers.ModelSerializer):
 
     def get_sponsor_name(self, driver):
         return self.context['sponsor'].name
+
+
+class SponsorDriverProfileSerializer(serializers.Serializer):
+    """What a sponsor may change about one of their drivers.
+
+    Name and phone belong to the driver and every sponsor sees them. The other
+    fields live on this organization's membership and only it sees them.
+    """
+
+    name = HumanTextField(required=False, max_length=200)
+    phone_number = serializers.CharField(required=False, allow_blank=True, max_length=30)
+    employee_id = HumanTextField(required=False, allow_blank=True, max_length=50)
+    vehicle = HumanTextField(required=False, allow_blank=True, max_length=100)
+    hire_date = serializers.DateField(required=False, allow_null=True)
+
+    DRIVER_FIELDS = ('name', 'phone_number')
+    MEMBERSHIP_FIELDS = ('employee_id', 'vehicle', 'hire_date')
+
+    def validate_name(self, value):
+        if not value:
+            raise serializers.ValidationError('Name is required.')
+        return value
+
+    def validate_phone_number(self, value):
+        return normalize_contact_phone(value)
+
+    def validate_hire_date(self, value):
+        if value is not None and value > timezone.localdate():
+            raise serializers.ValidationError('Hire date cannot be in the future.')
+        return value
+
+    def validate(self, attrs):
+        if not attrs:
+            raise serializers.ValidationError('Change at least one detail.')
+        return attrs
+
+    def save(self, *, driver, membership):
+        data = self.validated_data
+        driver_fields = [field for field in self.DRIVER_FIELDS if field in data]
+        membership_fields = [field for field in self.MEMBERSHIP_FIELDS if field in data]
+        for field in driver_fields:
+            setattr(driver, field, data[field])
+        for field in membership_fields:
+            setattr(membership, field, data[field])
+        if driver_fields:
+            driver.save(update_fields=driver_fields)
+        if membership_fields:
+            membership.save(update_fields=[*membership_fields, 'updated_at'])
+        return driver
 
 
 class DriverMembershipSerializer(serializers.ModelSerializer):
