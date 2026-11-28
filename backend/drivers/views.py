@@ -18,10 +18,17 @@ from accounts.serializers import DriverAlertSettingsSerializer
 from accounts.services import get_account_type
 
 from .active_sponsor import display_sponsor_id, resolve_active_sponsor_id, set_active_sponsor
-from .models import Driver, DriverSponsorMembership, PointTransaction, SponsorBehavior
+from .models import (
+    Driver,
+    DriverNote,
+    DriverSponsorMembership,
+    PointTransaction,
+    SponsorBehavior,
+)
 from .serializers import (
     ActiveSponsorSerializer,
     DriverMembershipSerializer,
+    DriverNoteSerializer,
     DriverRemovalRequestSerializer,
     DriverSerializer,
     DriverSponsorApplySerializer,
@@ -154,6 +161,50 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
             driver.pk,
         )
         return Response(self.get_serializer(self.get_queryset().get(pk=driver.pk)).data)
+
+    def _notes(self, driver):
+        company_id = self.request.user.sponsor_account.company_id
+        return DriverNote.objects.filter(driver=driver, sponsor_id=company_id).select_related(
+            'author'
+        )
+
+    @action(detail=True, methods=['get', 'post'])
+    def notes(self, request, pk=None):
+        """Internal notes the sponsor organization keeps about this driver."""
+        driver = self.get_object()
+        if request.method == 'GET':
+            return Response(
+                DriverNoteSerializer(
+                    self._notes(driver), many=True, context={'request': request}
+                ).data
+            )
+
+        if getattr(request, 'impersonation_active', False):
+            raise PermissionDenied('Stop viewing as this user before writing notes.')
+        serializer = DriverNoteSerializer(data=request.data, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        serializer.save(
+            driver=driver,
+            sponsor_id=request.user.sponsor_account.company_id,
+            author=request.user,
+        )
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['delete'], url_path=r'notes/(?P<note_id>\d+)')
+    def delete_note(self, request, pk=None, note_id=None):
+        """Delete a note. Only its author can, so colleagues' context is never lost."""
+        if getattr(request, 'impersonation_active', False):
+            raise PermissionDenied('Stop viewing as this user before deleting notes.')
+        note = self._notes(self.get_object()).filter(pk=note_id).first()
+        if note is None:
+            return Response({'detail': 'That note was not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if note.author_id != request.user.pk:
+            return Response(
+                {'detail': 'Only the sponsor who wrote a note can delete it.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        note.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=['get', 'patch'])
     def alerts(self, request, pk=None):

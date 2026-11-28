@@ -105,3 +105,21 @@ export function updateDriverProfile(driverId, data) {
     readJson,
   );
 }
+
+/** Internal notes your organization keeps about a driver, newest first. */
+export function getDriverNotes(driverId) {
+  return request(`/sponsor/drivers/${driverId}/notes/`).then(readJson);
+}
+
+export function addDriverNote(driverId, body) {
+  return request(`/sponsor/drivers/${driverId}/notes/`, { method: 'POST', body: { body } }).then(
+    readJson,
+  );
+}
+
+/** Only the sponsor who wrote a note can delete it. */
+export function deleteDriverNote(driverId, noteId) {
+  return request(`/sponsor/drivers/${driverId}/notes/${noteId}/`, { method: 'DELETE' }).then(
+    readJson,
+  );
+}

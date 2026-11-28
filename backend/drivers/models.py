@@ -235,6 +235,40 @@ class DriverStatusChange(models.Model):
         return f'{self.driver}: {self.get_action_display()}'
 
 
+class DriverNote(models.Model):
+    """An internal note a sponsor organization keeps about one of its drivers.
+
+    Every sponsor user at the organization can read it; the driver and other
+    organizations never can.
+    """
+
+    MAX_BODY_LENGTH = 2000
+
+    driver = models.ForeignKey(Driver, on_delete=models.CASCADE, related_name='notes')
+    sponsor = models.ForeignKey(
+        'accounts.SponsorCompany',
+        on_delete=models.CASCADE,
+        related_name='driver_notes',
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name='driver_notes_written',
+    )
+    body = models.TextField(max_length=MAX_BODY_LENGTH)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-created_at', '-id')
+        indexes = [
+            models.Index(fields=('sponsor', 'driver', '-created_at'), name='driver_note_lookup_idx'),
+        ]
+
+    def __str__(self):
+        return f'Note on {self.driver} by {self.sponsor}'
+
+
 class SponsorBehavior(models.Model):
     """An example behavior a sponsor rewards or penalizes, shown to its drivers."""
 

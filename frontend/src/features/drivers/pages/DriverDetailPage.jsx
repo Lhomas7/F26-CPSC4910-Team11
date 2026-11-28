@@ -10,6 +10,7 @@ import Avatar from 'components/primitives/Avatar';
 import useApiRequest from 'hooks/useApiRequest';
 import { PointHistoryList } from 'features/points';
 import DriverAlertsPanel from '../components/DriverAlertsPanel';
+import DriverNotesPanel from '../components/DriverNotesPanel';
 import EditDriverDialog from '../components/EditDriverDialog';
 import PointAdjustmentPanel from '../components/PointAdjustmentPanel';
 import RemoveDriverDialog from '../components/RemoveDriverDialog';
@@ -323,6 +324,8 @@ function DriverWorkspace({
       )}
 
       {approved && <DriverAlertsPanel driverId={driver.id} driverName={driver.name} />}
+
+      <DriverNotesPanel driverId={driver.id} driverName={driver.name} />
 
       <section className="card driver-history" aria-labelledby="driver-history-heading">
         <header>

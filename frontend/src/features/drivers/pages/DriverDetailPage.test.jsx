@@ -65,6 +65,7 @@ beforeEach(() => {
   useAuth.mockReturnValue({ user: { account_type: 'sponsor' } });
   api.getDriver.mockResolvedValue(driver);
   api.getPointHistory.mockResolvedValue(history);
+  api.getDriverNotes.mockResolvedValue([]);
 });
 
 afterEach(() => jest.clearAllMocks());
@@ -345,4 +346,13 @@ test("shows the driver's email and phone in their details", async () => {
     'href',
     'tel:+18645550123',
   );
+});
+
+test('shows the internal notes panel for pending and approved drivers', async () => {
+  api.getDriver.mockResolvedValue({ ...driver, status: 'pending', point_balance: 0 });
+  renderDetail();
+
+  expect(await screen.findByRole('heading', { name: 'Internal notes' })).toBeInTheDocument();
+  expect(await screen.findByText('No notes about Jamie Rivera yet.')).toBeInTheDocument();
+  expect(api.getDriverNotes).toHaveBeenCalledWith(7);
 });

@@ -21,6 +21,7 @@ from accounts.tests.common import enroll_totp
 
 from .models import (
     Driver,
+    DriverNote,
     DriverSponsorMembership,
     DriverStatusChange,
     PointTransaction,
@@ -1823,3 +1824,119 @@ class PointUndoTests(RoleScopedDriverTestData):
 
         with self.assertRaises(ProtectedError):
             self.approved.delete()
+
+
+class DriverNoteTests(RoleScopedDriverTestData):
+    """Internal notes are shared inside one sponsor organization and nowhere else."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.colleague = get_user_model().objects.create_user(
+            username='scope.colleague', password='ExamplePassword123!', first_name='Robin'
+        )
+        SponsorAccount.objects.create(user=cls.colleague, company=cls.company)
+        enroll_totp(cls.colleague)
+
+    def url(self, driver=None):
+        return reverse('driver-notes', kwargs={'pk': (driver or self.approved).pk})
+
+    def note_url(self, note_id, driver=None):
+        return reverse(
+            'driver-delete-note', kwargs={'pk': (driver or self.approved).pk, 'note_id': note_id}
+        )
+
+    def write(self, body, user=None):
+        self.client.force_authenticate(user or self.sponsor_user)
+        return self.client.post(self.url(), {'body': body}, format='json')
+
+    def test_colleagues_at_the_same_organization_share_notes(self):
+        created = self.write('Prefers early routes.\r\n\r\n\r\n  Ask about   CDL renewal. ')
+
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(created.data['body'], 'Prefers early routes.\n\nAsk about CDL renewal.')
+        self.assertEqual(created.data['author_name'], 'Pat Sponsor')
+        self.assertTrue(created.data['is_author'])
+
+        self.client.force_authenticate(self.colleague)
+        notes = self.client.get(self.url()).data
+        self.assertEqual([note['id'] for note in notes], [created.data['id']])
+        self.assertFalse(notes[0]['is_author'])
+
+    def test_notes_are_newest_first_and_kept_per_driver(self):
+        first = self.write('First').data
+        second = self.write('Second').data
+        self.client.post(self.url(self.pending), {'body': 'Pending note'}, format='json')
+
+        notes = self.client.get(self.url()).data
+
+        self.assertEqual([note['id'] for note in notes], [second['id'], first['id']])
+
+    def test_other_organizations_and_drivers_never_see_notes(self):
+        add_membership(self.approved, self.other_company)
+        self.write('Internal only')
+
+        self.client.force_authenticate(self.other_sponsor_user)
+        self.assertEqual(self.client.get(self.url()).data, [])
+        self.assertEqual(
+            self.client.get(self.url(self.outsider)).status_code, status.HTTP_200_OK
+        )
+        for user in (self.approved.user, self.admin_user):
+            with self.subTest(user=user.username):
+                self.client.force_authenticate(user)
+                self.assertEqual(self.client.get(self.url()).status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_drivers_outside_the_organization_are_404(self):
+        self.client.force_authenticate(self.sponsor_user)
+        self.assertEqual(self.client.get(self.url(self.outsider)).status_code, 404)
+        self.assertEqual(
+            self.client.post(self.url(self.outsider), {'body': 'x'}, format='json').status_code,
+            404,
+        )
+
+    def test_blank_oversized_and_control_character_notes_are_rejected(self):
+        for body in ('   \n  ', 'x' * 2001, 'bad\x00note'):
+            with self.subTest(length=len(body)):
+                response = self.write(body)
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn('body', response.data)
+        self.assertFalse(DriverNote.objects.exists())
+
+    def test_only_the_author_can_delete_a_note(self):
+        note = self.write('Keep this').data
+
+        self.client.force_authenticate(self.colleague)
+        self.assertEqual(self.client.delete(self.note_url(note['id'])).status_code, 403)
+        self.client.force_authenticate(self.other_sponsor_user)
+        self.assertEqual(self.client.delete(self.note_url(note['id'])).status_code, 404)
+        self.client.force_authenticate(self.sponsor_user)
+        self.assertEqual(
+            self.client.delete(self.note_url(note['id'], driver=self.pending)).status_code, 404
+        )
+
+        self.assertEqual(self.client.delete(self.note_url(note['id'])).status_code, 204)
+        self.assertFalse(DriverNote.objects.exists())
+
+    def test_a_departed_authors_notes_remain(self):
+        self.write('Written before leaving')
+        self.sponsor_user.delete()
+
+        self.client.force_authenticate(self.colleague)
+        notes = self.client.get(self.url()).data
+
+        self.assertEqual(notes[0]['author_name'], 'Former sponsor user')
+
+    def test_admin_viewing_as_the_sponsor_can_read_but_not_write(self):
+        self.write('Existing')
+        self.client.force_authenticate(None)
+        self.client.force_login(self.admin_user)
+        self.client.post(
+            reverse('accounts:admin-impersonation-start', args=[self.sponsor_user.pk])
+        )
+
+        self.assertEqual(len(self.client.get(self.url()).json()), 1)
+        response = self.client.post(
+            self.url(), {'body': 'From admin'}, content_type='application/json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(DriverNote.objects.count(), 1)

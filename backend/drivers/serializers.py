@@ -1,3 +1,6 @@
+import re
+import unicodedata
+
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -8,6 +11,7 @@ from accounts.serializers.registration import SponsorIdsField
 
 from .models import (
     Driver,
+    DriverNote,
     DriverSponsorMembership,
     DriverStatusChange,
     PointTransaction,
@@ -277,3 +281,47 @@ class SponsorBehaviorSerializer(serializers.ModelSerializer):
                 code='too_many_behaviors',
             )
         return attrs
+
+
+_NOTE_CONTROL_CHARACTERS = re.compile(r'[\x00-\x08\x0b-\x1f\x7f]')
+
+
+def normalize_note(value):
+    """Clean a note while keeping its line breaks and paragraphs."""
+    value = unicodedata.normalize('NFKC', value).replace('\r\n', '\n').replace('\r', '\n')
+    value = value.replace('\t', ' ')
+    if _NOTE_CONTROL_CHARACTERS.search(value):
+        raise serializers.ValidationError('Notes cannot contain control characters.')
+    lines = [' '.join(line.split()) for line in value.split('\n')]
+    return re.sub(r'\n{3,}', '\n\n', '\n'.join(lines)).strip()
+
+
+class DriverNoteSerializer(serializers.ModelSerializer):
+    """An internal note, as shown to the sponsor users of the organization that wrote it."""
+
+    # Bounds the payload only; validate_body applies the real limit after cleaning.
+    body = serializers.CharField(trim_whitespace=False, max_length=DriverNote.MAX_BODY_LENGTH * 2)
+    author_name = serializers.SerializerMethodField()
+    is_author = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DriverNote
+        fields = ('id', 'body', 'author_name', 'is_author', 'created_at')
+        read_only_fields = ('id', 'author_name', 'is_author', 'created_at')
+
+    def validate_body(self, value):
+        body = normalize_note(value)
+        if not body:
+            raise serializers.ValidationError('Write a note before saving.')
+        if len(body) > DriverNote.MAX_BODY_LENGTH:
+            raise serializers.ValidationError(
+                f'Notes must be {DriverNote.MAX_BODY_LENGTH:,} characters or fewer.'
+            )
+        return body
+
+    def get_author_name(self, note):
+        return _display_name(note.author) or 'Former sponsor user'
+
+    def get_is_author(self, note):
+        request = self.context.get('request')
+        return bool(request and note.author_id == request.user.pk)
