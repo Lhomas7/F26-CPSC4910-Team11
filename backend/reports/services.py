@@ -92,7 +92,8 @@ def parse_sales_report_scope(params):
 
 def scoped_sales(scope):
     """Completed sales inside the report's sponsor, driver, and date filters."""
-    sales = CompletedSale.objects.all()
+    # A cancelled order was refunded, so it is no longer a sale.
+    sales = CompletedSale.objects.filter(cancelled_at__isnull=True)
     if scope.sponsor_id:
         sales = sales.filter(sponsor_id=scope.sponsor_id)
     if scope.driver_id:

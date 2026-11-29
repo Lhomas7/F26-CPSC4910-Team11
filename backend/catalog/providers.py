@@ -1,11 +1,18 @@
 """HTTP boundary for a future product provider; vendor mapping lives above this layer."""
 
 import json
+from datetime import timedelta
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from django.conf import settings
+
+# Provider prices older than this are refreshed by the catalog sync and shown
+# as possibly outdated.
+PROVIDER_STALE_AFTER = timedelta(hours=6)
+# Short, so a slow provider never stalls adding to the cart or the review.
+LIVE_CHECK_TIMEOUT_SECONDS = 2
 
 
 class ProductProviderError(Exception):

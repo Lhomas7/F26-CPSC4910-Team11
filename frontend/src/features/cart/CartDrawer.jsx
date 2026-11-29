@@ -61,7 +61,7 @@ function blockers(cart, changing) {
 
 export default function CartDrawer({ onClose }) {
   const state = useCart();
-  const { cart, review, reviewStatus, reviewNotice, status, error, actionError, actionNotice, pendingAttempt,
+  const { cart, review, reviewStatus, reviewNotice, status, error, actionError, actionNotice, liveNotice, pendingAttempt,
     checkingOut, checkoutPhase, lastPurchase, pendingIds, reload, beginReview,
     clearReview, checkout, checkPurchaseStatus, cancelPurchaseAttempt, canRetry, clearLastPurchase, remove, clear, clearing } = state;
   const heading = useRef(null);
@@ -166,6 +166,7 @@ export default function CartDrawer({ onClose }) {
     <span className="sr-only" ref={heading} tabIndex={-1}>{title}</span>
     {actionError && <p className="banner banner-error" role="alert">{actionError}</p>}
     {actionNotice && <p className="banner banner-success" role="status">{actionNotice}</p>}
+    {liveNotice && <p className="banner banner-warning" role="status">{liveNotice}</p>}
     {body}
   </Modal>;
 }

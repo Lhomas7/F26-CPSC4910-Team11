@@ -99,7 +99,7 @@ are invented for the manual catalog grid.
 `ImportProductPage` searches product titles, previews current provider details,
 and imports a selected product. Import fetches fresh server-side details again;
 the preview is not a purchase quote. Imported Sponsor cards show provider sync
-time and a stale-price warning after 24 hours, with a product-specific refresh
+time and a stale-price warning after 6 hours, with a product-specific refresh
 action. The provider does not supply stock. The existing availability control
 remains a Sponsor listing switch, and Drivers still see points as their primary
 catalog price. API and UI tests cover the search-to-import path and conflicts.

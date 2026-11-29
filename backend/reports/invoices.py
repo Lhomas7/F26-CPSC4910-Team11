@@ -131,7 +131,7 @@ def _sale_lines(sale):
 
 def build_invoice(scope):
     """Itemize the sponsor's completed sales, using the prices snapshotted at checkout."""
-    sales = CompletedSale.objects.filter(sponsor=scope.sponsor)
+    sales = CompletedSale.objects.filter(sponsor=scope.sponsor, cancelled_at__isnull=True)
     if scope.start_date:
         sales = sales.filter(completed_at__date__gte=scope.start_date)
     if scope.end_date:

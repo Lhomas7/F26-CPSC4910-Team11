@@ -7,6 +7,7 @@ from rest_framework import serializers
 from accounts.input_cleaning import normalize_human_text, normalize_identifier
 from catalog.models import CatalogProduct
 from catalog.pricing import point_cost
+from catalog.providers import PROVIDER_STALE_AFTER
 
 
 class StrictInputSerializer(serializers.Serializer):
@@ -84,7 +85,7 @@ class CatalogProductSerializer(serializers.ModelSerializer):
             return False
         if obj.last_synced_at is None:
             return True
-        return (timezone.now() - obj.last_synced_at).total_seconds() > 24 * 60 * 60
+        return timezone.now() - obj.last_synced_at > PROVIDER_STALE_AFTER
 
     class Meta:
         model = CatalogProduct

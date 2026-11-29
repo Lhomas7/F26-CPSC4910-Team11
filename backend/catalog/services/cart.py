@@ -1,10 +1,14 @@
+import logging
 from dataclasses import dataclass
+from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
 
 from django.core import signing
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import QuerySet
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from reports.models import CompletedSale
@@ -17,6 +21,11 @@ from catalog.pricing import point_cost
 from drivers.models import Driver
 
 from .access import driver_catalog_scope
+
+logger = logging.getLogger(__name__)
+
+# A provider price fetched this recently is trusted without another request.
+LIVE_CHECK_FRESH_FOR = timedelta(minutes=1)
 
 
 @dataclass(frozen=True)
@@ -79,6 +88,65 @@ def add_to_cart(*, user, product_id, session=None):
     except IntegrityError:
         # A concurrent request added it first.
         return CartItem.objects.get(driver_id=scope.driver_id, product=product), False
+
+
+@dataclass(frozen=True)
+class LiveCheck:
+    """What the live provider check found, for telling the driver."""
+
+    price_changed: list[str]
+    provider_stale: bool
+
+    def as_dict(self):
+        return {'price_changed': self.price_changed, 'provider_stale': self.provider_stale}
+
+
+def _refresh_live(products):
+    """Fetch the provider's current price and suitability for provider products.
+
+    Runs before any row lock: a slow provider must never hold the cart lock.
+    A product synced within LIVE_CHECK_FRESH_FOR is trusted as-is. When the
+    provider is unreachable the stored details stand and `provider_stale` is set.
+    """
+    from catalog.content_policy import ProductNotGeneralAudience
+    from catalog.providers import LIVE_CHECK_TIMEOUT_SECONDS, ProductProviderError
+
+    from .provider_import import refresh_provider_product
+
+    changed, stale = [], False
+    cutoff = timezone.now() - LIVE_CHECK_FRESH_FOR
+    for product in products:
+        if product.provider != 'fake_store':
+            continue
+        if product.last_synced_at is not None and product.last_synced_at > cutoff:
+            continue
+        try:
+            fresh = refresh_provider_product(
+                product_id=product.pk, timeout=LIVE_CHECK_TIMEOUT_SECONDS
+            )
+        except ProductNotGeneralAudience:
+            # Now marked unavailable; the normal availability checks take over.
+            continue
+        except (ProductProviderError, DjangoValidationError, Http404):
+            logger.info('Live price check failed for product %s; using stored details.', product.pk)
+            stale = True
+            continue
+        if fresh.price_usd != product.price_usd:
+            changed.append(fresh.name)
+    return LiveCheck(price_changed=changed, provider_stale=stale)
+
+
+def check_live_product(*, user, product_id, session=None):
+    """Live-check one reward the driver is about to add. A missing ID is left to add_to_cart."""
+    scope = driver_catalog_scope(user, session)
+    products = scope.restrict(CatalogProduct.objects.all()).filter(pk=product_id)
+    return _refresh_live(list(products))
+
+
+def check_live_cart(*, user, session=None):
+    """Live-check every reward in the driver's cart before the review is signed."""
+    scope = driver_catalog_scope(user, session)
+    return _refresh_live([item.product for item in _cart_items(scope)])
 
 
 def remove_from_cart(*, user, product_id, session=None):

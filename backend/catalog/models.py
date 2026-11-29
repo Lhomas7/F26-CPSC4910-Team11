@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxLengthValidator, MinValueValidator, URLValidator
 from django.db import models
@@ -131,7 +132,25 @@ class CartItem(models.Model):
 
 
 class Redemption(models.Model):
-    """One completed internal points checkout, independent of external fulfillment."""
+    """One completed internal points checkout, independent of external fulfillment.
+
+    An order starts as placed. A sponsor or administrator marks it shipped and
+    then delivered; the driver or sponsor may cancel it only while it is still
+    placed, which refunds the points and removes the sale from reports.
+    """
+
+    PLACED = 'placed'
+    SHIPPED = 'shipped'
+    DELIVERED = 'delivered'
+    CANCELLED = 'cancelled'
+    STATUS_CHOICES = [
+        (PLACED, 'Placed'),
+        (SHIPPED, 'Shipped'),
+        (DELIVERED, 'Delivered'),
+        (CANCELLED, 'Cancelled'),
+    ]
+    # The only forward moves; cancelling is separate and only from PLACED.
+    NEXT_STATUSES = {PLACED: (SHIPPED, DELIVERED), SHIPPED: (DELIVERED,)}
 
     driver = models.ForeignKey('drivers.Driver', on_delete=models.PROTECT, related_name='redemptions')
     sponsor = models.ForeignKey('accounts.SponsorCompany', on_delete=models.PROTECT, related_name='redemptions')
@@ -140,6 +159,15 @@ class Redemption(models.Model):
     balance_after = models.PositiveBigIntegerField(null=True)
     idempotency_key = models.UUIDField(null=True, blank=True)
     completed_at = models.DateTimeField()
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=PLACED)
+    status_changed_at = models.DateTimeField(null=True, blank=True)
+    status_changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='+',
+    )
 
     class Meta:
         ordering = ('-completed_at', '-id')

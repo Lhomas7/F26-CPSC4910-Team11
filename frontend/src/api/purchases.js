@@ -18,3 +18,24 @@ export async function getSponsorPurchases(driverId, page, { from, before }) {
 export async function getSponsorPurchase(driverId, id) {
   return readJson(await request(`/sponsor/drivers/${driverId}/purchases/${id}/`));
 }
+
+/** Cancel the driver's own order while it is still placed; the points are refunded. */
+export async function cancelPurchase(id) {
+  return readJson(await request(`/purchases/${id}/cancel/`, { method: 'POST' }));
+}
+
+export async function cancelSponsorPurchase(driverId, id) {
+  return readJson(
+    await request(`/sponsor/drivers/${driverId}/purchases/${id}/cancel/`, { method: 'POST' }),
+  );
+}
+
+/** Mark a driver's order 'shipped' or 'delivered'. */
+export async function setSponsorPurchaseStatus(driverId, id, status) {
+  return readJson(
+    await request(`/sponsor/drivers/${driverId}/purchases/${id}/status/`, {
+      method: 'POST',
+      body: { status },
+    }),
+  );
+}

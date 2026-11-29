@@ -189,7 +189,7 @@ environment. Both commands are safe to run at any time and as often as you like.
 
 | Service | Command | Every | What it does |
 | --- | --- | --- | --- |
-| `catalog-sync` | `python manage.py sync_catalog_products --limit 100` | hour | Refreshes the price, availability and details of provider products last synced more than 24 hours ago. |
+| `catalog-sync` | `python manage.py sync_catalog_products --limit 100` | hour | Refreshes the price, availability and details of provider products last synced more than 6 hours ago. Adding to the cart and reviewing the cart also check the live price first. |
 | `points-scheduler` | `python manage.py award_recurring_points` | hour | Runs each active recurring point rule (Points page → Automatic awards) once per day, ISO week or month for every approved driver of its sponsor. Each rule stores the period it last ran for, so repeat runs in the same period award nothing. |
 
 Without Docker, schedule the same commands with cron or a systemd timer, for

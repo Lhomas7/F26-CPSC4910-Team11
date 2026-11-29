@@ -16,6 +16,8 @@ from catalog.services.cart import (
     CheckoutCancelled,
     ReviewChanged,
     cancel_unfinished_checkout,
+    check_live_cart,
+    check_live_product,
     purchase_receipt,
     review_cart,
 )
@@ -75,15 +77,22 @@ class CartItemsView(DriverCartView):
     def post(self, request):
         serializer = CartAddSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        live = check_live_product(
+            user=request.user,
+            product_id=serializer.validated_data['product_id'],
+            session=request.session,
+        )
         _, created = add_to_cart(
             user=request.user,
             product_id=serializer.validated_data['product_id'],
             session=request.session,
         )
         # Return the whole cart so the client can refresh its count and totals at once.
-        return _cart_response(
+        response = _cart_response(
             request, status.HTTP_201_CREATED if created else status.HTTP_200_OK
         )
+        response.data['live_check'] = live.as_dict()
+        return response
 
 
 @method_decorator(never_cache, name='dispatch')
@@ -134,9 +143,13 @@ class CartReviewView(DriverCartView):
     def post(self, request):
         if request.data:
             raise ValidationError({'detail': 'Review accepts an empty body.'}, code='invalid_request')
+        # Fetch live prices first, outside review_cart's locks, so the signed
+        # review (and so the checkout) uses the provider's current price.
+        live = check_live_cart(user=request.user, session=request.session)
         cart, token = review_cart(user=request.user, session=request.session)
         response = _cart_response(request, cart=cart)
         response.data['review_token'] = token
+        response.data['live_check'] = live.as_dict()
         return response
 
 

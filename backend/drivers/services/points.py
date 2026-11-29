@@ -258,6 +258,30 @@ def spend_driver_points(*, driver, sponsor_id, point_cost, reason):
     return PointAdjustmentResult(transaction=entry, balance=resulting_balance)
 
 
+def refund_driver_points(*, driver, sponsor_id, points, reason):
+    """Return points from a cancelled order to the sponsor balance they came from.
+
+    The driver is the actor, as for the purchase itself, so the refund counts
+    as purchase activity: sponsors cannot undo it and per-change limits do not
+    apply. It works even if the driver has since left the sponsor. The caller
+    sends any notification. Call inside a transaction.
+    """
+    point_change = _validated_point_change(points)
+    reason = _normalized_reason(reason)
+    driver_id = driver.pk if isinstance(driver, Driver) else driver
+    locked_driver = Driver.objects.select_for_update().get(pk=driver_id)
+    entry = PointTransaction.objects.create(
+        driver=locked_driver,
+        sponsor_id=sponsor_id,
+        changed_by_user=locked_driver.user,
+        point_change=point_change,
+        reason=reason,
+    )
+    return PointAdjustmentResult(
+        transaction=entry, balance=locked_driver.point_balance_for(sponsor_id)
+    )
+
+
 def is_purchase(entry):
     """Whether a point change is the driver spending points on rewards.
 

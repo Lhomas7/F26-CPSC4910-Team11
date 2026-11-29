@@ -7,6 +7,19 @@ import { loadAttempt, newAttemptKey, removeAttempt, saveAttempt } from './pendin
 
 const CartContext = createContext(null);
 
+/** What the server's live provider check found, as one sentence, or ''. */
+export function liveCheckMessage(live) {
+  if (!live) return '';
+  const changed = live.price_changed || [];
+  if (changed.length) {
+    return `The price of ${changed.join(', ')} changed at the provider. Your cart shows the current price.`;
+  }
+  if (live.provider_stale) {
+    return 'The product provider could not be reached, so the last known price is shown.';
+  }
+  return '';
+}
+
 /** One effective Driver's cart and recoverable purchase attempt. */
 export function CartProvider({ ownerId = null, organization = '', scope = null, children }) {
   const [cart, setCart] = useState(null);
@@ -14,6 +27,7 @@ export function CartProvider({ ownerId = null, organization = '', scope = null, 
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState('');
   const [actionNotice, setActionNotice] = useState('');
+  const [liveNotice, setLiveNotice] = useState('');
   const [pendingIds, setPendingIds] = useState(() => new Set());
   const [clearing, setClearing] = useState(false);
   const [open, setOpen] = useState(false);
@@ -61,7 +75,7 @@ export function CartProvider({ ownerId = null, organization = '', scope = null, 
     reviewVersion.current += 1;
     originalReview.current = null;
     setReview(null); setReviewStatus('idle'); setReviewNotice('');
-    setActionError(''); setActionNotice(''); setLastPurchase(null);
+    setActionError(''); setActionNotice(''); setLiveNotice(''); setLastPurchase(null);
     reload();
   }, [scope, reload]);
   useEffect(() => {
@@ -92,6 +106,7 @@ export function CartProvider({ ownerId = null, organization = '', scope = null, 
       if (!alive.current || version !== reviewVersion.current) return;
       originalReview.current = { token: fresh.review_token, receivedAt: Date.now() };
       setReview(fresh); setReviewStatus('ready');
+      setReviewNotice(liveCheckMessage(fresh.live_check));
     } catch (failure) {
       if (!alive.current || version !== reviewVersion.current) return;
       setActionError(failure.message || 'Review could not be loaded. No points were spent.');
@@ -227,6 +242,7 @@ export function CartProvider({ ownerId = null, organization = '', scope = null, 
       const data = await action(productId);
       if (!alive.current) return;
       latestRead.current += 1; setCart(data); setError(null); setStatus('ready');
+      if (data.live_check) setLiveNotice(liveCheckMessage(data.live_check));
     } catch (failure) {
       if (alive.current) setActionError(failure.message || 'Your cart could not be updated.');
     } finally {
@@ -236,6 +252,7 @@ export function CartProvider({ ownerId = null, organization = '', scope = null, 
 
   return <CartContext.Provider value={{
     cart, status, error, actionError, actionNotice, clearActionError, checkout, checkingOut, checkoutPhase,
+    liveNotice, clearLiveNotice: () => setLiveNotice(''),
     lastPurchase, clearLastPurchase, purchaseVersion, pendingIds, clear, clearing,
     open, setOpen, reload, review, reviewStatus, reviewNotice, beginReview, clearReview,
     pendingAttempt, checkPurchaseStatus, cancelPurchaseAttempt,

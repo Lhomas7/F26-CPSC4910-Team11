@@ -19,10 +19,13 @@ from .views.products import (
     SponsorProviderSearchView,
 )
 from .views.purchases import (
+    DriverPurchaseCancelView,
     DriverPurchaseDetailView,
     DriverPurchaseHistoryView,
+    SponsorPurchaseCancelView,
     SponsorPurchaseDetailView,
     SponsorPurchaseHistoryView,
+    SponsorPurchaseStatusView,
 )
 
 app_name = 'catalog'
@@ -37,6 +40,9 @@ urlpatterns = [
     path('purchases/', DriverPurchaseHistoryView.as_view(), name='purchase-history'),
     path('purchases/<int:pk>/', DriverPurchaseDetailView.as_view(), name='purchase-detail'),
     path(
+        'purchases/<int:pk>/cancel/', DriverPurchaseCancelView.as_view(), name='purchase-cancel'
+    ),
+    path(
         'sponsor/drivers/<int:driver_id>/purchases/',
         SponsorPurchaseHistoryView.as_view(),
         name='sponsor-purchase-history',
@@ -45,6 +51,16 @@ urlpatterns = [
         'sponsor/drivers/<int:driver_id>/purchases/<int:pk>/',
         SponsorPurchaseDetailView.as_view(),
         name='sponsor-purchase-detail',
+    ),
+    path(
+        'sponsor/drivers/<int:driver_id>/purchases/<int:pk>/cancel/',
+        SponsorPurchaseCancelView.as_view(),
+        name='sponsor-purchase-cancel',
+    ),
+    path(
+        'sponsor/drivers/<int:driver_id>/purchases/<int:pk>/status/',
+        SponsorPurchaseStatusView.as_view(),
+        name='sponsor-purchase-status',
     ),
     path('cart/items/', CartItemsView.as_view(), name='cart-items'),
     path('cart/items/<int:product_id>/', CartItemView.as_view(), name='cart-item'),
