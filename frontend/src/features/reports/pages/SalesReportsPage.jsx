@@ -9,6 +9,7 @@ import StatePanel from 'components/feedback/StatePanel';
 import Skeleton from 'components/feedback/Skeleton';
 import useApiRequest from 'hooks/useApiRequest';
 import ReportCell from '../components/ReportCell';
+import ReportTabs from '../components/ReportTabs';
 import SalesReportExport from '../components/SalesReportExport';
 import { money } from '../utils/format';
 import './SalesReportsPage.css';
@@ -246,17 +247,22 @@ function SalesReportsSession({ user }) {
       <PageHeader
         title="Sales reports"
         subtitle="Audit completed sales and the project's 1% share"
-        actions={report && submitted && reportStatus !== 'loading' && (
-          <SalesReportExport
-            scope={submitted}
-            scopeText={scopeText}
-            onAccessDenied={() => {
-              setReport(null);
-              setSubmitted(null);
-              setAccessDenied(true);
-            }}
-          />
-        )}
+        actions={
+          <>
+            <ReportTabs role="admin" />
+            {report && submitted && reportStatus !== 'loading' && (
+              <SalesReportExport
+                scope={submitted}
+                scopeText={scopeText}
+                onAccessDenied={() => {
+                  setReport(null);
+                  setSubmitted(null);
+                  setAccessDenied(true);
+                }}
+              />
+            )}
+          </>
+        }
       />
       <main className="reports-content">
         <p className="sr-only" role="status" aria-live="polite">
@@ -283,8 +289,8 @@ function SalesReportsSession({ user }) {
               <h2 id="report-scope-heading">Report scope</h2>
               <p>
                 Choose how to group the report, whether to list each sale, and an optional date
-                range, then narrow it to an organization or Driver. A Driver can be chosen on
-                their own to see their sales with every sponsor.
+                range, then narrow it to an organization or Driver. A Driver can be chosen on their
+                own to see their sales with every sponsor.
               </p>
               <p>
                 Need an itemized bill for one sponsor?{' '}
@@ -372,13 +378,11 @@ function SalesReportsSession({ user }) {
                   )}
                 </p>
               )}
-              {groupBy === 'driver' &&
-                optionsStatus === 'ready' &&
-                !options.drivers.length && (
-                  <p className="reports-scope-note">
-                    No individual Drivers are available. Reports can still include historical sales.
-                  </p>
-                )}
+              {groupBy === 'driver' && optionsStatus === 'ready' && !options.drivers.length && (
+                <p className="reports-scope-note">
+                  No individual Drivers are available. Reports can still include historical sales.
+                </p>
+              )}
               <button
                 className="button button-primary reports-run"
                 type="button"

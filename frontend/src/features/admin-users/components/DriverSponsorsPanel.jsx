@@ -6,17 +6,21 @@ import { membershipStatus } from 'features/sponsors';
 import SponsorCheckboxList from 'features/sponsors/components/SponsorCheckboxList';
 
 const ACTIVE_STATUSES = ['pending', 'approved'];
+// Who made each change is shown next to it, since a sponsor or an
+// administrator can approve, reject or drop.
 const ACTION_LABELS = {
   applied: 'Applied',
-  approved: 'Approved by sponsor',
-  rejected: 'Rejected by sponsor',
-  dropped: 'Dropped by sponsor',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  dropped: 'Dropped',
   assigned: 'Added by an administrator',
   removed: 'Removed by an administrator',
 };
 const dateTime = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 
 function RemoveSponsorDialog({ driverName, membership, busy, error, onConfirm, onCancel }) {
+  // A pending application is rejected rather than removed.
+  const rejecting = membership.status === 'pending';
   const [reason, setReason] = useState('');
   const [missing, setMissing] = useState(false);
 
@@ -31,7 +35,11 @@ function RemoveSponsorDialog({ driverName, membership, busy, error, onConfirm, o
 
   return (
     <Modal
-      title={`Remove ${driverName} from ${membership.sponsor.name}?`}
+      title={
+        rejecting
+          ? `Reject ${driverName}'s application to ${membership.sponsor.name}?`
+          : `Remove ${driverName} from ${membership.sponsor.name}?`
+      }
       onClose={busy ? undefined : onCancel}
       actions={
         <>
@@ -50,7 +58,13 @@ function RemoveSponsorDialog({ driverName, membership, busy, error, onConfirm, o
             form="remove-driver-sponsor-form"
             disabled={busy}
           >
-            {busy ? 'Removing…' : 'Remove from sponsor'}
+            {busy
+              ? rejecting
+                ? 'Rejecting…'
+                : 'Removing…'
+              : rejecting
+                ? 'Reject application'
+                : 'Remove from sponsor'}
           </button>
         </>
       }
@@ -101,7 +115,27 @@ export default function DriverSponsorsPanel({ userId, account, organizations, on
       .filter((membership) => ACTIVE_STATUSES.includes(membership.status))
       .map((membership) => membership.sponsor.id),
   );
-  const available = organizations.filter((organization) => !activeIds.has(organization.id));
+  // A deactivated organization takes no new drivers.
+  const available = organizations.filter(
+    (organization) => !activeIds.has(organization.id) && organization.is_active !== false,
+  );
+  const [approving, setApproving] = useState(null);
+  const [approveError, setApproveError] = useState('');
+
+  const approve = async (membership) => {
+    setApproving(membership.sponsor.id);
+    setApproveError('');
+    setNotice('');
+    try {
+      const updated = await api.assignDriverSponsors(userId, [membership.sponsor.id]);
+      setNotice(`Approved for ${membership.sponsor.name}.`);
+      onChanged(updated);
+    } catch (failure) {
+      setApproveError(failure.message || 'The application could not be approved.');
+    } finally {
+      setApproving(null);
+    }
+  };
 
   const add = async (event) => {
     event.preventDefault();
@@ -128,7 +162,11 @@ export default function DriverSponsorsPanel({ userId, account, organizations, on
     setRemoveError('');
     try {
       const updated = await api.removeDriverSponsor(userId, removing.sponsor.id, reason);
-      setNotice(`Removed from ${removing.sponsor.name}.`);
+      setNotice(
+        removing.status === 'pending'
+          ? `Rejected the application to ${removing.sponsor.name}.`
+          : `Removed from ${removing.sponsor.name}.`,
+      );
       setRemoving(null);
       onChanged(updated);
     } catch (failure) {
@@ -147,6 +185,11 @@ export default function DriverSponsorsPanel({ userId, account, organizations, on
         {notice && (
           <p className="banner banner-success" role="status">
             {notice}
+          </p>
+        )}
+        {approveError && (
+          <p className="banner banner-error" role="alert">
+            {approveError}
           </p>
         )}
         {memberships.length ? (
@@ -175,8 +218,32 @@ export default function DriverSponsorsPanel({ userId, account, organizations, on
                         ? Number(membership.point_balance || 0).toLocaleString()
                         : '—'}
                     </td>
-                    <td>
-                      {ACTIVE_STATUSES.includes(membership.status) && (
+                    <td className="driver-sponsors-actions">
+                      {membership.status === 'pending' && (
+                        <>
+                          <button
+                            className="primary"
+                            type="button"
+                            disabled={approving !== null}
+                            onClick={() => approve(membership)}
+                            aria-label={`Approve for ${membership.sponsor.name}`}
+                          >
+                            {approving === membership.sponsor.id ? 'Approving…' : 'Approve'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={approving !== null}
+                            onClick={() => {
+                              setRemoveError('');
+                              setRemoving(membership);
+                            }}
+                            aria-label={`Reject application to ${membership.sponsor.name}`}
+                          >
+                            Reject
+                          </button>
+                        </>
+                      )}
+                      {membership.status === 'approved' && (
                         <button
                           type="button"
                           onClick={() => {

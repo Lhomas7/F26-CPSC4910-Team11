@@ -94,7 +94,7 @@ class DriverPurchaseHistoryTests(APITestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data['reference'], 'latest')
-        self.assertEqual(response.data['status'], 'completed')
+        self.assertEqual(response.data['status'], 'placed')
         self.assertEqual(response.data['total_points'], 1000)
         self.assertIn('completed_at', response.data)
         item = response.data['items'][0]

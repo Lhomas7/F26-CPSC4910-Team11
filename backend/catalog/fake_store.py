@@ -30,10 +30,11 @@ def normalize_product(raw):
             **serializer.validated_data}
 
 
-def get_product(product_id):
+def get_product(product_id, *, timeout=None):
     if not isinstance(product_id, int) or product_id < 1:
         raise ValidationError({'product_id': 'Enter a positive product ID.'})
-    raw = ProductProviderClient().get_json(f'products/{product_id}')
+    client = ProductProviderClient() if timeout is None else ProductProviderClient(timeout=timeout)
+    raw = client.get_json(f'products/{product_id}')
     product = normalize_product(raw)
     if product['external_product_id'] != str(product_id):
         raise ProductProviderError('Provider returned a different product.')

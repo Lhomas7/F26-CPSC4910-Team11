@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import { useAuth } from 'auth/AuthContext';
+import { viewAsAccountLabel } from 'auth/viewAs';
 import sessionIdentity from 'auth/sessionIdentity';
 import BrandMark from 'components/branding/BrandMark';
 import ConfirmDialog from 'components/feedback/ConfirmDialog';
@@ -268,7 +269,7 @@ export function AppLayout() {
   const [viewAsError, setViewAsError] = useState('');
   const [identityAnnouncement, setIdentityAnnouncement] = useState('');
   const [pageHeaderTarget, setPageHeaderTarget] = useState(null);
-  const viewAsReturnToRef = useRef('/users');
+  const viewAsReturnToRef = useRef(null);
   const previousViewAsRef = useRef(Boolean(user?.impersonation?.active));
   const mfaWallNeeded =
     user &&
@@ -288,7 +289,8 @@ export function AppLayout() {
   useEffect(() => {
     if (!user?.impersonation?.active) return;
     const candidate = location.state?.viewAsReturnTo || location.pathname;
-    if (/^\/users\/(drivers|sponsors)\/\d+$/.test(candidate)) {
+    // Administrators return to the account page they started from; sponsors to the driver.
+    if (/^\/(users\/(drivers|sponsors)|drivers)\/\d+$/.test(candidate)) {
       viewAsReturnToRef.current = candidate;
     }
   }, [location.pathname, location.state, user?.impersonation?.active]);
@@ -303,22 +305,27 @@ export function AppLayout() {
     previousViewAsRef.current = active;
   }, [user]);
 
+  const returnedAccount = viewAsAccountLabel(user);
+  const homeAfterViewAs = returnedAccount === 'sponsor' ? '/drivers' : '/users';
+
   useEffect(() => {
     if (notice !== 'view-as-ended') return;
     setIdentityAnnouncement(
-      "Your View-as session has ended. You've returned to your administrator account.",
+      `Your View-as session has ended. You've returned to your ${returnedAccount} account.`,
     );
-    navigate('/users', { replace: true });
-  }, [notice, navigate]);
+    navigate(homeAfterViewAs, { replace: true });
+  }, [notice, navigate, returnedAccount, homeAfterViewAs]);
 
   const stopViewingAs = async () => {
     setEndingViewAs(true);
     setViewAsError('');
     try {
-      await stopImpersonation();
-      setIdentityAnnouncement("You're back in your administrator account.");
-      navigate(viewAsReturnToRef.current, { replace: true });
-      viewAsReturnToRef.current = '/users';
+      const returned = await stopImpersonation();
+      const account = viewAsAccountLabel(returned);
+      setIdentityAnnouncement(`You're back in your ${account} account.`);
+      const fallback = account === 'sponsor' ? '/drivers' : '/users';
+      navigate(viewAsReturnToRef.current || fallback, { replace: true });
+      viewAsReturnToRef.current = null;
     } catch (error) {
       setViewAsError(error.message || 'Could not return to your admin account.');
     } finally {
@@ -386,8 +393,8 @@ export function AppLayout() {
             <div className="banner banner-warning view-as-ended-notice">
               <span>
                 {notice === 'view-as-returned'
-                  ? "You're back in your administrator account."
-                  : 'Your View-as session has ended. You have returned to your administrator account.'}
+                  ? `You're back in your ${returnedAccount} account.`
+                  : `Your View-as session has ended. You have returned to your ${returnedAccount} account.`}
               </span>
               <button className="button" type="button" onClick={clearNotice}>
                 Dismiss

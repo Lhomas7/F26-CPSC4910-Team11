@@ -26,7 +26,8 @@
   justify-content: space-between;
 }
 
-.invoice-driver-header h3 {
+.invoice-driver-header h3,
+.invoice-driver-header h4 {
   font-size: 0.95rem;
   margin: 0;
 }
@@ -68,5 +69,17 @@
 .invoice-total dd {
   font-size: 1.4rem;
   font-variant-numeric: tabular-nums;
+  margin: 0;
+}
+
+.invoice-sponsor {
+  border-top: 2px solid var(--line);
+  display: grid;
+  gap: 1rem;
+  padding-top: 1rem;
+}
+
+.invoice-sponsor-name {
+  font-size: 1.1rem;
   margin: 0;
 }

@@ -77,6 +77,14 @@ export default function DriverCatalogPage() {
           <div><strong>A purchase needs your attention</strong><p>Your cart is read-only until its outcome is resolved.</p></div>
           <button className="button" onClick={() => cart.setOpen(true)}>Open cart</button>
         </div>}
+        {cart?.liveNotice && (
+          <div className="banner banner-warning catalog-pending-notice" role="status">
+            <p>{cart.liveNotice}</p>
+            <button className="button" type="button" onClick={cart.clearLiveNotice}>
+              Dismiss
+            </button>
+          </div>
+        )}
         {visible && (
           <p className="banner">
             {configured

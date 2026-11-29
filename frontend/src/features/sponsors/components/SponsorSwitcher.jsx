@@ -3,6 +3,7 @@ import { useState } from 'react';
 import SelectMenu from 'components/forms/SelectMenu';
 import useDriverPointsRefresh from 'features/cart/useDriverPointsRefresh';
 import { useActiveSponsor } from '../ActiveSponsorContext';
+import useSponsorPinned from '../useSponsorPinned';
 import useSwitchBlocked from '../useSwitchBlocked';
 import '../Sponsors.css';
 
@@ -12,6 +13,7 @@ const points = new Intl.NumberFormat();
 export default function SponsorSwitcher() {
   const sponsors = useActiveSponsor();
   const cartBusy = useSwitchBlocked();
+  const pinned = useSponsorPinned();
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState('');
   const [announcement, setAnnouncement] = useState('');
@@ -20,7 +22,7 @@ export default function SponsorSwitcher() {
   if (!sponsors?.activeSponsor) return null;
   const { approved, activeSponsor, switchSponsor } = sponsors;
 
-  if (approved.length === 1) {
+  if (approved.length === 1 || pinned) {
     return (
       <div className="sponsor-switcher">
         <span className="sponsor-switcher-label">Shopping with</span>

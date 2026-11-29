@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.cache import cache
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from rest_framework import status
 from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.response import Response
@@ -13,11 +13,18 @@ from rest_framework.views import APIView
 from drivers.models import Driver
 from drivers.services import open_application
 
-from ..models import RegistrationSettings, SponsorAccount, SponsorCompany
+from ..models import (
+    PasswordChangeEvent,
+    RegistrationSettings,
+    SponsorAccount,
+    SponsorCompany,
+)
 from ..sensitive import hide_sensitive_data
 from ..serializers import DriverRegistrationSerializer, SponsorRegistrationSerializer
+from ..serializers.registration import EXISTING_ORGANIZATION_MESSAGE
 from ..services import get_public_user, normalize_company_name, public_sponsor_companies
 from ..services.delivery import send_code_to_address
+from ..services.password_audit import mark_password_change
 from ..services.registration_verification import (
     create_registration_code,
     verify_registration_code,
@@ -101,6 +108,9 @@ class DriverRegistrationView(AnonymousAPIView):
 
         with transaction.atomic():
             user.set_password(data['password'])
+            mark_password_change(
+                user, PasswordChangeEvent.ACCOUNT_CREATED, changed_by=user, request=request
+            )
             user.save()
             driver = Driver.objects.create(user=user, name=user.get_full_name())
             for sponsor in data.get('sponsor_ids', []):
@@ -131,13 +141,23 @@ class SponsorRegistrationView(AnonymousAPIView):
         if verification_response is not None:
             return verification_response
 
-        with transaction.atomic():
-            user.set_password(data['password'])
-            user.save()
+        try:
+            with transaction.atomic():
+                user.set_password(data['password'])
+                mark_password_change(
+                    user, PasswordChangeEvent.ACCOUNT_CREATED, changed_by=user, request=request
+                )
+                user.save()
 
-            company_name = normalize_company_name(data['company_name'])
-            company, _ = SponsorCompany.objects.get_or_create(name=company_name)
-            SponsorAccount.objects.create(user=user, company=company)
+                company_name = normalize_company_name(data['company_name'])
+                # The serializer refused existing names; the unique constraint
+                # stops two sign-ups racing to found the same new one.
+                company = SponsorCompany.objects.create(name=company_name)
+                SponsorAccount.objects.create(user=user, company=company)
+        except IntegrityError:
+            if not SponsorCompany.objects.filter(name__iexact=data['company_name']).exists():
+                raise
+            raise DRFValidationError({'company_name': [EXISTING_ORGANIZATION_MESSAGE]}) from None
 
         # Sponsors must complete MFA onboarding before the account is usable, so
         # establish a session right away and let the frontend show the setup wall.

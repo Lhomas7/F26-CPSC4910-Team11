@@ -81,3 +81,15 @@
   background: var(--surface);
   color: var(--ink);
 }
+
+.purchase-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.purchase-note {
+  color: var(--ink-2);
+  margin: 0.5rem 0 0;
+}

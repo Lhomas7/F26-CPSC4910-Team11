@@ -28,7 +28,7 @@ import {
   SponsorPurchaseDetailPage,
   SponsorPurchaseHistoryPage,
 } from 'features/purchases';
-import { InvoicePage, SalesReportsPage } from 'features/reports';
+import { AuditReportPage, InvoicePage, ReportsHomePage } from 'features/reports';
 import { AppLayout } from './AppLayout';
 import { PAGE_ROLES } from './navigation';
 
@@ -80,9 +80,14 @@ export function AppRoutes() {
             </RequireAuth>
           }
         />
-        <Route path="/catalog/import" element={
-          <RequireAuth roles={PAGE_ROLES.catalogManage}><ImportProductPage /></RequireAuth>
-        } />
+        <Route
+          path="/catalog/import"
+          element={
+            <RequireAuth roles={PAGE_ROLES.catalogManage}>
+              <ImportProductPage />
+            </RequireAuth>
+          }
+        />
         <Route
           path="/points"
           element={
@@ -134,8 +139,16 @@ export function AppRoutes() {
         <Route
           path="/reports"
           element={
-            <RequireAuth roles={PAGE_ROLES.reports}>
-              <SalesReportsPage />
+            <RequireAuth roles={PAGE_ROLES.reportsHome}>
+              <ReportsHomePage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/reports/audit"
+          element={
+            <RequireAuth roles={PAGE_ROLES.auditReport}>
+              <AuditReportPage />
             </RequireAuth>
           }
         />

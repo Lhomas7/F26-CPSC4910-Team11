@@ -34,6 +34,24 @@ services:
           sleep 3600
         done
 
+  points-scheduler:
+    image: gooddriver-web:latest
+    env_file: ./web/.env
+    restart: unless-stopped
+    init: true
+    depends_on:
+      web:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    # Each rule runs at most once per day, week, or month, so checking hourly
+    # is safe and catches up quickly after a restart.
+    command:
+      - |
+        while true; do
+          python manage.py award_recurring_points || echo 'Recurring points failed. Retrying on the next run.' >&2
+          sleep 3600
+        done
+
   webproxy:
     image: caddy:2.9-alpine
     restart: unless-stopped

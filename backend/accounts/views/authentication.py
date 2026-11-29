@@ -17,8 +17,14 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from ..input_cleaning import PASSWORD_SPECIAL_CHARACTERS, password_requirements
-from ..middleware import IMPERSONATION_ENDED_KEY, client_ip, impersonation_details
-from ..models import AdminImpersonationEvent
+from ..middleware import (
+    IMPERSONATION_ENDED_KEY,
+    client_ip,
+    impersonation_details,
+    impersonator_role,
+)
+from ..models import AdminImpersonationEvent, PasswordChangeEvent
+from ..permissions import ORGANIZATION_INACTIVE_MESSAGE
 from ..sensitive import hide_sensitive_data
 from ..serializers import (
     ChangePasswordSerializer,
@@ -42,6 +48,7 @@ from ..services.login_audit import record_login_attempt
 from ..services.login_throttle import locked_out_response, lockout_seconds_remaining
 from ..services.mfa import create_mfa_code, verify_backup_code, verify_code
 from ..services.notify import notify_password_reset, notify_unrecognized_sign_in
+from ..services.password_audit import mark_password_change
 from ..services.password_reset import (
     find_resettable_users,
     send_password_reset_emails_in_background,
@@ -101,6 +108,15 @@ class LoginView(AnonymousAPIView):
             return Response(
                 {'detail': 'Invalid username or password.'},
                 status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if get_account_type(user) == 'sponsor' and not user.sponsor_account.company.is_active:
+            # Checked after the password, so this never reveals which
+            # organization an unknown username belongs to.
+            record_login_attempt(username, successful=False, user=user)
+            return Response(
+                {'detail': ORGANIZATION_INACTIVE_MESSAGE, 'code': 'organization_inactive'},
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         mfa = getattr(user, 'mfa_settings', None)
@@ -341,6 +357,7 @@ class LogoutView(APIView):
                 admin=request.real_user,
                 target=request.user,
                 target_role=get_account_type(request.user),
+                impersonator_role=impersonator_role(request.session),
                 action='stop',
                 reason='signed_out',
                 ip_address=client_ip(request),
@@ -363,6 +380,9 @@ class ChangePasswordView(APIView):
         serializer = ChangePasswordSerializer(data=request.data, context={'user': user})
         serializer.is_valid(raise_exception=True)
         user.set_password(serializer.validated_data['password'])
+        mark_password_change(
+            user, PasswordChangeEvent.SELF_CHANGE, changed_by=user, request=request
+        )
         user.save()
 
         return Response(
@@ -425,6 +445,7 @@ class PasswordResetConfirmView(AnonymousAPIView):
         # deletes any session whose hash no longer matches on its next request.
         # It also invalidates this reset link, since the token covers the hash.
         user.set_password(serializer.validated_data['password'])
+        mark_password_change(user, PasswordChangeEvent.EMAIL_RESET, request=request)
         user.save()
         # Whoever reset the password may not be the person who trusted those
         # browsers, so every device has to answer the question again.

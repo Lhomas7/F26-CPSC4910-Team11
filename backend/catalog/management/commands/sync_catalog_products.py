@@ -1,14 +1,12 @@
 """Refresh imported demo catalog products; suitable for a scheduled job."""
 
-from datetime import timedelta
-
 from django.core.management.base import BaseCommand
 from django.db import models
 from django.utils import timezone
 
 from catalog.content_policy import ProductNotGeneralAudience
 from catalog.models import CatalogProduct
-from catalog.providers import ProductProviderError
+from catalog.providers import PROVIDER_STALE_AFTER, ProductProviderError
 from catalog.services.provider_import import refresh_provider_product
 
 
@@ -22,7 +20,7 @@ class Command(BaseCommand):
         limit = options['limit']
         if limit < 1 or limit > 1000:
             raise ValueError('--limit must be between 1 and 1000.')
-        cutoff = timezone.now() - timedelta(hours=24)
+        cutoff = timezone.now() - PROVIDER_STALE_AFTER
         products = CatalogProduct.objects.filter(provider='fake_store').filter(
             models.Q(last_synced_at__lt=cutoff) | models.Q(last_synced_at__isnull=True)
         ).order_by('last_synced_at', 'pk').values_list('pk', flat=True)[:limit]

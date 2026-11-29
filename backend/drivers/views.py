@@ -12,10 +12,16 @@ from rest_framework.permissions import SAFE_METHODS, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.middleware import (
+    IMPERSONATION_TARGET_KEY,
+    begin_impersonation,
+    impersonation_details,
+)
 from accounts.models import DriverNotificationPreferences, SponsorCompany, SponsorDriverAlert
 from accounts.permissions import DriverAccount, DriverOrSponsor, MFAEnrolled, SponsorAccount
 from accounts.serializers import DriverAlertSettingsSerializer
-from accounts.services import get_account_type
+from accounts.services import get_account_type, get_public_user
+from accounts.services.impersonation import sponsor_view_as_eligibility
 
 from .active_sponsor import display_sponsor_id, resolve_active_sponsor_id, set_active_sponsor
 from .models import (
@@ -23,10 +29,12 @@ from .models import (
     DriverNote,
     DriverSponsorMembership,
     PointTransaction,
+    RecurringPointRule,
     SponsorBehavior,
 )
 from .serializers import (
     ActiveSponsorSerializer,
+    BulkPointAdjustmentSerializer,
     DriverMembershipSerializer,
     DriverNoteSerializer,
     DriverRemovalRequestSerializer,
@@ -36,6 +44,7 @@ from .serializers import (
     PointAdjustmentRequestSerializer,
     PointHistorySerializer,
     PointTransactionSerializer,
+    RecurringPointRuleSerializer,
     SponsorBehaviorSerializer,
     SponsorDriverAlertSerializer,
     SponsorDriverProfileSerializer,
@@ -163,6 +172,65 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
             status=status.HTTP_201_CREATED,
         )
 
+    @action(detail=False, methods=['post'], url_path='bulk-points')
+    def bulk_points(self, request):
+        """Award or deduct the same points, for the same reason, for many drivers.
+
+        All or nothing: every driver must be an approved driver of this
+        organization, and if any one change is refused (a limit, or too few
+        points for a deduction) no driver's points change.
+        """
+        payload = BulkPointAdjustmentSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        data = payload.validated_data
+        approved = self.get_queryset().filter(
+            memberships__sponsor_id=request.user.sponsor_account.company_id,
+            memberships__status=DriverSponsorMembership.APPROVED,
+        )
+        if data['driver_ids'] == 'all':
+            drivers = list(approved)
+        else:
+            drivers = list(approved.filter(pk__in=data['driver_ids']))
+            if len(drivers) != len(data['driver_ids']):
+                return Response(
+                    {'driver_ids': ['Choose only approved drivers in your organization.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        if not drivers:
+            return Response(
+                {'driver_ids': ['Your organization has no approved drivers to adjust.']},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        results = []
+        try:
+            with transaction.atomic():
+                for driver in drivers:
+                    try:
+                        result = adjust_driver_points(
+                            driver=driver,
+                            changed_by_user=request.user,
+                            point_change=data['point_change'],
+                            reason=data['reason'],
+                        )
+                    except PointAdjustmentError as error:
+                        error.driver = driver
+                        raise
+                    results.append(
+                        {'driver_id': driver.pk, 'name': driver.name, 'balance': result.balance}
+                    )
+        except PointAdjustmentError as error:
+            message = error.message
+            if error.field == 'point_change' and getattr(error, 'driver', None) is not None:
+                message = f'{error.driver.name}: {message}'
+            return Response(
+                {error.field: [message], 'detail': 'No points were changed.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(
+            {'adjusted': len(results), 'results': results}, status=status.HTTP_201_CREATED
+        )
+
     @action(detail=True, methods=['patch'])
     def profile(self, request, pk=None):
         """Change a driver's name or phone, or this organization's own details about them."""
@@ -286,6 +354,48 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
             return Response({error.field: [error.message]}, status=response_status)
 
         return Response(DriverStatusChangeSerializer(record).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=['post'], url_path='view-as')
+    def view_as(self, request, pk=None):
+        """Start viewing the site as one of this organization's approved drivers.
+
+        The driver's catalog and points stay pinned to this organization for
+        the whole session, and every change made is audited against the sponsor.
+        """
+        if request.session.get(IMPERSONATION_TARGET_KEY):
+            return Response(
+                {
+                    'code': 'view_as_already_active',
+                    'detail': 'Stop the current view-as session before starting another.',
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        driver = self.get_object()
+        if driver.user is None:
+            return Response(
+                {'code': 'view_as_invalid_role', 'detail': 'This driver has no account.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        ineligible = sponsor_view_as_eligibility(request.user, driver.user)
+        if ineligible:
+            response_status = (
+                status.HTTP_403_FORBIDDEN
+                if ineligible['code'] == 'view_as_not_your_driver'
+                else status.HTTP_400_BAD_REQUEST
+            )
+            return Response(ineligible, status=response_status)
+
+        begin_impersonation(
+            request,
+            driver.user,
+            'driver',
+            sponsor_company_id=request.user.sponsor_account.company_id,
+        )
+        public_user = get_public_user(driver.user)
+        public_user['impersonation'] = impersonation_details(
+            request, driver.user, admin=request.user
+        )
+        return Response(public_user)
 
     @action(detail=False, methods=['post'])
     def link(self, request):
@@ -501,4 +611,31 @@ class SponsorBehaviorListView(SponsorBehaviorMixin, generics.ListCreateAPIView):
 
 @method_decorator(never_cache, name='dispatch')
 class SponsorBehaviorDetailView(SponsorBehaviorMixin, generics.RetrieveUpdateDestroyAPIView):
+    http_method_names = ['get', 'patch', 'delete', 'options']
+
+
+class RecurringPointRuleMixin:
+    """A sponsor's own automatic point awards."""
+
+    serializer_class = RecurringPointRuleSerializer
+    permission_classes = [IsAuthenticated, SponsorAccount, MFAEnrolled]
+
+    def get_sponsor(self):
+        return self.request.user.sponsor_account.company
+
+    def get_queryset(self):
+        return RecurringPointRule.objects.filter(sponsor=self.get_sponsor())
+
+    def get_serializer_context(self):
+        return {**super().get_serializer_context(), 'sponsor': self.get_sponsor()}
+
+
+@method_decorator(never_cache, name='dispatch')
+class RecurringPointRuleListView(RecurringPointRuleMixin, generics.ListCreateAPIView):
+    def perform_create(self, serializer):
+        serializer.save(sponsor=self.get_sponsor(), created_by=self.request.user)
+
+
+@method_decorator(never_cache, name='dispatch')
+class RecurringPointRuleDetailView(RecurringPointRuleMixin, generics.RetrieveUpdateDestroyAPIView):
     http_method_names = ['get', 'patch', 'delete', 'options']

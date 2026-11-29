@@ -58,6 +58,8 @@ class CompletedSale(models.Model):
     )
     completed_at = models.DateTimeField()
     recorded_at = models.DateTimeField(auto_now_add=True)
+    # Set once when the order is cancelled and refunded; reports leave it out.
+    cancelled_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ('-completed_at', '-id')
@@ -117,10 +119,13 @@ class CompletedSale(models.Model):
                     'gross_amount_usd',
                     'project_share_usd',
                     'completed_at',
+                    'cancelled_at',
                 )
                 .first()
             )
             if original:
+                if original.pop('cancelled_at') not in (None, self.cancelled_at):
+                    raise ValidationError('A cancelled sale stays cancelled.')
                 current = {
                     'sponsor_id': self.sponsor_id,
                     'driver_id': self.driver_id,

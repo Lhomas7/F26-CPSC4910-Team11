@@ -156,8 +156,10 @@ export function AuthProvider({ children }) {
     }));
   }, []);
 
-  const startImpersonation = useCallback(async (userId) => {
-    const user = await api.startAdminImpersonation(userId);
+  // Administrators start by user id; sponsors pass api.startSponsorViewAs with a driver id.
+  // Either session ends through the same stop endpoint.
+  const startImpersonation = useCallback(async (id, start = api.startAdminImpersonation) => {
+    const user = await start(id);
     setState((current) => ({
       ...current,
       loading: false,

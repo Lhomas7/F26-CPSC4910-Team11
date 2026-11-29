@@ -217,7 +217,11 @@ def notify_sponsors_of_point_change(
     ).select_related('sponsor_account__user')
 
     verb = 'gained' if added else 'lost'
-    actor = changed_by_user.get_full_name() or changed_by_user.get_username()
+    actor = (
+        'Automated'
+        if changed_by_user is None
+        else changed_by_user.get_full_name() or changed_by_user.get_username()
+    )
     message = (
         f'{driver.name} {verb} {_points_phrase(abs(point_change))}. Reason: {reason}. '
         f'Their balance is now {_points_phrase(balance)}. Changed by {actor}.'

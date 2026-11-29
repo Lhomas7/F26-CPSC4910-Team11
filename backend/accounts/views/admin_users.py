@@ -1,7 +1,6 @@
 from django.contrib.auth import get_user_model
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from rest_framework import status
@@ -10,17 +9,16 @@ from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from drivers.active_sponsor import SESSION_KEY as ACTIVE_SPONSOR_KEY
 from drivers.services import DriverMembershipError, admin_assign_sponsors, admin_remove_sponsor
 
 from ..middleware import (
     IMPERSONATION_ENDED_KEY,
-    IMPERSONATION_ROLE_KEY,
-    IMPERSONATION_STARTED_KEY,
     IMPERSONATION_TARGET_KEY,
+    begin_impersonation,
     clear_impersonation,
     client_ip,
     impersonation_details,
+    impersonator_role,
 )
 from ..models import AdminImpersonationEvent, RegistrationSettings, SponsorCompany
 from ..permissions import MFAEnrolled
@@ -31,6 +29,7 @@ from ..serializers import (
     AdminDriverSponsorAssignSerializer,
     AdminDriverSponsorRemoveSerializer,
     AdminSponsorDetailSerializer,
+    AdminSponsorOrganizationSerializer,
     AdminUserCreateSerializer,
     AdminUserListSerializer,
     RegistrationSettingsSerializer,
@@ -67,18 +66,7 @@ class AdminImpersonationStartView(APIView):
         if ineligible:
             return Response(ineligible, status=status.HTTP_400_BAD_REQUEST)
 
-        started_at = timezone.now()
-        request.session[IMPERSONATION_TARGET_KEY] = target.id
-        request.session[IMPERSONATION_ROLE_KEY] = target_role
-        request.session[IMPERSONATION_STARTED_KEY] = started_at.isoformat()
-        request.session.pop(ACTIVE_SPONSOR_KEY, None)
-        AdminImpersonationEvent.objects.create(
-            admin=request.user,
-            target=target,
-            target_role=target_role,
-            action='start',
-            ip_address=client_ip(request),
-        )
+        begin_impersonation(request, target, target_role)
 
         public_user = get_public_user(target)
         public_user['impersonation'] = impersonation_details(
@@ -90,21 +78,26 @@ class AdminImpersonationStartView(APIView):
 
 
 class AdminImpersonationStopView(APIView):
+    """End a View-As session and return to the signed-in account.
+
+    Serves both /api/admin/impersonation/stop/ and /api/view-as/stop/, so a
+    sponsor user viewing as a driver stops the same way an administrator does.
+    """
+
     permission_classes = ()
 
     def post(self, request):
         admin = getattr(request, 'real_user', request.user)
         target_id = request.session.get(IMPERSONATION_TARGET_KEY)
+        can_view_as = admin.is_authenticated and (
+            admin.is_staff or get_account_type(admin) == 'sponsor'
+        )
         # Acknowledge a session already ended by middleware. This also makes
         # returning safe when expiration races the user's stop request.
-        if (
-            admin.is_authenticated
-            and admin.is_staff
-            and request.session.get(IMPERSONATION_ENDED_KEY)
-        ):
+        if can_view_as and request.session.get(IMPERSONATION_ENDED_KEY):
             request.session.pop(IMPERSONATION_ENDED_KEY, None)
             return Response(get_public_user(admin))
-        if not admin.is_authenticated or not admin.is_staff or not target_id:
+        if not can_view_as or not target_id:
             return Response(
                 {'detail': 'No active view-as session was found.'},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -112,12 +105,14 @@ class AdminImpersonationStopView(APIView):
 
         target = get_user_model().objects.filter(pk=target_id).first()
         target_role = get_account_type(target) if target else None
+        role = impersonator_role(request.session)
         clear_impersonation(request.session)
         if target and target_role in ('driver', 'sponsor'):
             AdminImpersonationEvent.objects.create(
                 admin=admin,
                 target=target,
                 target_role=target_role,
+                impersonator_role=role,
                 action='stop',
                 reason='view_as_stopped',
                 ip_address=client_ip(request),
@@ -182,12 +177,56 @@ class AdminUserListView(APIView):
         )
 
 
+def _organizations_with_counts():
+    return SponsorCompany.objects.annotate(
+        sponsor_count=Count('sponsor_accounts', distinct=True),
+        driver_count=Count(
+            'driver_memberships',
+            filter=Q(driver_memberships__status='approved'),
+            distinct=True,
+        ),
+    )
+
+
+@method_decorator(never_cache, name='dispatch')
 class AdminSponsorCompanyListView(APIView):
     permission_classes = [IsAdminUser, MFAEnrolled]
 
     def get(self, request):
         companies = SponsorCompany.objects.order_by('name')
+        # ?detail=1 gives the full records for the organizations panel; the
+        # short form is what the pickers across the admin pages use.
+        if request.query_params.get('detail'):
+            companies = _organizations_with_counts().order_by('name')
+            return Response(AdminSponsorOrganizationSerializer(companies, many=True).data)
         return Response(SponsorCompanySerializer(companies, many=True).data)
+
+    def post(self, request):
+        serializer = AdminSponsorOrganizationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        company = serializer.save()
+        company = _organizations_with_counts().get(pk=company.pk)
+        return Response(
+            AdminSponsorOrganizationSerializer(company).data, status=status.HTTP_201_CREATED
+        )
+
+
+@method_decorator(never_cache, name='dispatch')
+class AdminSponsorCompanyDetailView(APIView):
+    permission_classes = [IsAdminUser, MFAEnrolled]
+    http_method_names = ['get', 'patch', 'options']
+
+    def get(self, request, company_id):
+        company = get_object_or_404(_organizations_with_counts(), pk=company_id)
+        return Response(AdminSponsorOrganizationSerializer(company).data)
+
+    def patch(self, request, company_id):
+        company = get_object_or_404(SponsorCompany, pk=company_id)
+        serializer = AdminSponsorOrganizationSerializer(company, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        company = _organizations_with_counts().get(pk=company.pk)
+        return Response(AdminSponsorOrganizationSerializer(company).data)
 
 
 class AdminRegistrationSettingsView(APIView):

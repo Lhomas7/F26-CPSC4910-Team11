@@ -8,6 +8,8 @@ from .views import (
     DriverViewSet,
     PointHistoryView,
     PointUndoView,
+    RecurringPointRuleDetailView,
+    RecurringPointRuleListView,
     SponsorBehaviorDetailView,
     SponsorBehaviorListView,
 )
@@ -26,6 +28,12 @@ urlpatterns = [
         'points/behaviors/<int:pk>/',
         SponsorBehaviorDetailView.as_view(),
         name='point-behavior',
+    ),
+    path('sponsor/point-rules/', RecurringPointRuleListView.as_view(), name='point-rule-list'),
+    path(
+        'sponsor/point-rules/<int:pk>/',
+        RecurringPointRuleDetailView.as_view(),
+        name='point-rule-detail',
     ),
     *router.urls,
 ]

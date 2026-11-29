@@ -16,9 +16,15 @@ from ..input_cleaning import (
     unsaved_user_from,
     validate_new_password,
 )
-from ..models import RegistrationSettings, SponsorAccount, SponsorCompany
+from ..models import (
+    PasswordChangeEvent,
+    RegistrationSettings,
+    SponsorAccount,
+    SponsorCompany,
+)
 from ..services import get_account_type
 from ..services.impersonation import view_as_eligibility
+from ..services.password_audit import mark_password_change
 from .sponsor_organization import normalize_contact_phone
 
 STATUS_HISTORY_LIMIT = 50
@@ -83,7 +89,7 @@ class AdminUserListSerializer(serializers.ModelSerializer):
 class SponsorCompanySerializer(serializers.ModelSerializer):
     class Meta:
         model = SponsorCompany
-        fields = ('id', 'name')
+        fields = ('id', 'name', 'is_active')
 
 
 class RegistrationSettingsSerializer(serializers.ModelSerializer):
@@ -283,9 +289,9 @@ class AdminDriverDetailSerializer(ViewAsEligibilityMixin, serializers.ModelSeria
         ]
 
     def get_status_history(self, user):
-        changes = user.driver_profile.status_changes.select_related(
-            'sponsor', 'changed_by_user'
-        )[:STATUS_HISTORY_LIMIT]
+        changes = user.driver_profile.status_changes.select_related('sponsor', 'changed_by_user')[
+            :STATUS_HISTORY_LIMIT
+        ]
         return [
             {
                 'id': change.id,
@@ -437,6 +443,10 @@ class AdminUserCreateSerializer(serializers.Serializer):
             is_active=True,
         )
         user.set_password(password)
+        request = self.context['request']
+        mark_password_change(
+            user, PasswordChangeEvent.ACCOUNT_CREATED, changed_by=request.user, request=request
+        )
         user.save()
 
         if role == 'driver':

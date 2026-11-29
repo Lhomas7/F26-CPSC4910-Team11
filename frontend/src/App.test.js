@@ -60,7 +60,7 @@ test('shows an impersonation warning and returns to the administrator account', 
     if (url.endsWith('/admin/impersonation/stop/')) {
       return Promise.resolve({ ok: true, json: async () => adminUser });
     }
-    if (url.includes('/admin/users/')) {
+    if (url.includes('/admin/users/') || url.includes('/admin/sponsor-organizations/')) {
       return Promise.resolve({ ok: true, json: async () => [] });
     }
     return Promise.resolve({ ok: true, json: async () => ({}) });

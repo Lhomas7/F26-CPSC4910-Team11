@@ -126,8 +126,11 @@ policy are separate Sprint 7 work.
 Imported products can be refreshed by their Sponsor through an empty
 `POST /api/sponsor/catalog/products/<id>/refresh/`, or in batches with
 `python manage.py sync_catalog_products --limit 100`. The command selects
-products whose last successful sync is over 24 hours old; schedule it daily
-through the deployment environment if automatic refresh is desired. A failed
+products whose last successful sync is over 6 hours old; Docker Compose runs
+it hourly (see `docs/DEPLOYMENT.md`). Adding a provider product to the cart and
+reviewing the cart also fetch the live price and suitability first (2-second
+timeout, skipped if synced in the last minute); if the provider is down, the
+stored details are used and the response says so. A failed
 refresh keeps the last known details and timestamp. Catalog reads expose
 `provider`, `external_product_id`, `last_synced_at`, and
 `provider_data_stale` so the UI can identify outdated provider details.

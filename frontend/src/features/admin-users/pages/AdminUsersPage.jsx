@@ -9,6 +9,7 @@ import Skeleton from 'components/feedback/Skeleton';
 import StatePanel from 'components/feedback/StatePanel';
 import SelectMenu from 'components/forms/SelectMenu';
 import Avatar from 'components/primitives/Avatar';
+import OrganizationsPanel from '../components/OrganizationsPanel';
 import RegistrationSettingsPanel from '../components/RegistrationSettingsPanel';
 import SupportContactPanel from '../components/SupportContactPanel';
 import './AdminUsersPage.css';
@@ -128,6 +129,7 @@ export default function AdminUsersPage() {
         <p className="sr-only" role="status" aria-live="polite">
           {status === 'loading' ? 'Loading users' : `${visibleUsers.length} users shown`}
         </p>
+        <OrganizationsPanel />
         <RegistrationSettingsPanel />
         <SupportContactPanel />
         {status === 'loading' && <DirectorySkeleton />}

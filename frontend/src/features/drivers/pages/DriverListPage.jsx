@@ -10,6 +10,7 @@ import Avatar from 'components/primitives/Avatar';
 import { SearchIcon } from 'components/primitives/Icons';
 import useApiRequest from 'hooks/useApiRequest';
 import { DriverMfaRequirement } from 'features/sponsors';
+import BulkPointsDialog from '../components/BulkPointsDialog';
 import LinkDriverForm from '../components/LinkDriverForm';
 import '../Drivers.css';
 
@@ -38,6 +39,8 @@ export default function DriverListPage() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [sort, setSort] = useState('name');
   const [notice, setNotice] = useState(routeNotice || '');
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [adjusting, setAdjusting] = useState(false);
 
   const {
     data: drivers,
@@ -76,6 +79,44 @@ export default function DriverListPage() {
         .sort((a, b) => compare(a, b) || a.name.localeCompare(b.name))
     );
   }, [drivers, search, statusFilter, sort]);
+
+  // Only approved drivers can have points changed, so only they can be selected.
+  const visibleApproved = visibleDrivers.filter((driver) => driver.status === 'approved');
+  const selectedDrivers = (drivers || []).filter(
+    (driver) => driver.status === 'approved' && selectedIds.has(driver.id),
+  );
+  const allVisibleSelected =
+    visibleApproved.length > 0 && visibleApproved.every((driver) => selectedIds.has(driver.id));
+
+  const toggle = (driverId) =>
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(driverId)) next.delete(driverId);
+      else next.add(driverId);
+      return next;
+    });
+
+  const toggleAllVisible = () =>
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      visibleApproved.forEach((driver) =>
+        allVisibleSelected ? next.delete(driver.id) : next.add(driver.id),
+      );
+      return next;
+    });
+
+  const onBulkAdjusted = async (result, pointChange) => {
+    setAdjusting(false);
+    setSelectedIds(new Set());
+    const amount = Math.abs(pointChange).toLocaleString();
+    const noun = result.adjusted === 1 ? 'driver' : 'drivers';
+    setNotice(
+      pointChange > 0
+        ? `Awarded ${amount} points to ${result.adjusted} ${noun}.`
+        : `Deducted ${amount} points from ${result.adjusted} ${noun}.`,
+    );
+    await loadDrivers();
+  };
 
   const clearFilters = () => {
     setSearch('');
@@ -224,11 +265,29 @@ export default function DriverListPage() {
                   triggerClassName="drivers-toolbar-action"
                 />
               </div>
-              <p className="drivers-count" aria-live="polite">
-                {hasFilters
-                  ? `Showing ${visibleDrivers.length} of ${drivers.length} drivers`
-                  : `${drivers.length} drivers`}
-              </p>
+              <div className="drivers-bulk-bar">
+                <p className="drivers-count" aria-live="polite">
+                  {hasFilters
+                    ? `Showing ${visibleDrivers.length} of ${drivers.length} drivers`
+                    : `${drivers.length} drivers`}
+                  {selectedDrivers.length > 0 && ` · ${selectedDrivers.length} selected`}
+                </p>
+                {visibleApproved.length > 0 && (
+                  <div className="drivers-bulk-actions">
+                    <button className="button" type="button" onClick={toggleAllVisible}>
+                      {allVisibleSelected ? 'Clear selection' : 'Select all approved'}
+                    </button>
+                    <button
+                      className="button button-primary"
+                      type="button"
+                      disabled={selectedDrivers.length === 0}
+                      onClick={() => setAdjusting(true)}
+                    >
+                      Adjust points for selected
+                    </button>
+                  </div>
+                )}
+              </div>
             </>
           )}
 
@@ -259,6 +318,16 @@ export default function DriverListPage() {
             <div className="driver-card-grid">
               {visibleDrivers.map((driver) => (
                 <article className={`card driver-card ${driver.status}`} key={driver.id}>
+                  {driver.status === 'approved' && (
+                    <label className="driver-card-select">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(driver.id)}
+                        onChange={() => toggle(driver.id)}
+                      />
+                      <span className="sr-only">Select {driver.name}</span>
+                    </label>
+                  )}
                   <div className="driver-card-person">
                     <Avatar className="driver-card-avatar" name={driver.name} />
                     <div>
@@ -304,6 +373,14 @@ export default function DriverListPage() {
 
         <DriverMfaRequirement company={user.company} />
       </main>
+      {adjusting && (
+        <BulkPointsDialog
+          drivers={selectedDrivers}
+          limits={selectedDrivers[0]?.point_limits}
+          onDone={onBulkAdjusted}
+          onCancel={() => setAdjusting(false)}
+        />
+      )}
     </div>
   );
 }

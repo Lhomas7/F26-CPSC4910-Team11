@@ -1,4 +1,9 @@
-"""JSON, CSV, HTML, and PDF forms of a sponsor invoice."""
+"""JSON, CSV, HTML, and PDF forms of a sponsor invoice, or of every sponsor's invoices.
+
+Each exporter takes an Invoice (one sponsor) or SponsorInvoices (sponsor_id=all).
+The all-sponsor forms repeat the single-sponsor section for each organization
+and add the combined totals.
+"""
 
 import csv
 from datetime import UTC
@@ -14,6 +19,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import (
     KeepTogether,
     LongTable,
+    PageBreak,
     Paragraph,
     SimpleDocTemplate,
     Spacer,
@@ -21,6 +27,7 @@ from reportlab.platypus import (
 )
 
 from .exports import CSV_TYPE, _safe_csv_cell
+from .invoices import SponsorInvoices
 
 
 def _usd(value):
@@ -38,6 +45,20 @@ def _when(value):
 
 def invoice_data(invoice):
     """The invoice as the API returns it. Money is a string with two decimals."""
+    if isinstance(invoice, SponsorInvoices):
+        scope = invoice.scope
+        return {
+            'sponsor': None,
+            'all_sponsors': True,
+            'start_date': scope.start_date.isoformat() if scope.start_date else None,
+            'end_date': scope.end_date.isoformat() if scope.end_date else None,
+            'generated_at': invoice.generated_at.isoformat(timespec='seconds'),
+            'sale_count': invoice.sale_count,
+            'total_usd': _usd(invoice.total_usd),
+            'fee_rate_percent': str(invoice.fee_rate_percent),
+            'total_fee_usd': _fee(invoice.total_fee_usd),
+            'invoices': [invoice_data(one) for one in invoice.invoices],
+        }
     scope = invoice.scope
     return {
         'sponsor': {'id': scope.sponsor.pk, 'name': scope.sponsor.name},
@@ -88,6 +109,27 @@ def invoice_csv_response(invoice):
     response.write('﻿')  # Excel recognizes UTF-8 when opening the CSV directly.
     response['Content-Disposition'] = f'attachment; filename="{invoice.filename("csv")}"'
     writer = csv.writer(response)
+    if isinstance(invoice, SponsorInvoices):
+        writer.writerow(('Invoices', 'All sponsors'))
+        writer.writerow(('Period', invoice.period))
+        writer.writerow(('Generated (UTC)', invoice.generated_at.isoformat(timespec='seconds')))
+        writer.writerow(('Sponsors invoiced', len(invoice.invoices)))
+        writer.writerow(('Completed sales', invoice.sale_count))
+        writer.writerow(('Total sales (USD)', _usd(invoice.total_usd)))
+        writer.writerow(('Total fee due (USD)', _fee(invoice.total_fee_usd)))
+        if not invoice.invoices:
+            writer.writerow(())
+            writer.writerow(('No completed sales in this period.',))
+        for one in invoice.invoices:
+            writer.writerow(())
+            writer.writerow(())
+            _write_invoice_csv(writer, one)
+        return response
+    _write_invoice_csv(writer, invoice)
+    return response
+
+
+def _write_invoice_csv(writer, invoice):
     writer.writerow(('Invoice', invoice.scope.sponsor.name))
     writer.writerow(('Period', invoice.period))
     writer.writerow(('Generated (UTC)', invoice.generated_at.isoformat(timespec='seconds')))
@@ -151,7 +193,6 @@ def invoice_csv_response(invoice):
             _fee(invoice.total_fee_usd),
         )
     )
-    return response
 
 
 def _print_context(invoice):
@@ -188,7 +229,23 @@ def _print_context(invoice):
 
 
 def invoice_html_response(invoice):
-    html = render_to_string('reports/invoice_export.html', _print_context(invoice))
+    if isinstance(invoice, SponsorInvoices):
+        context = {
+            'title': 'Invoices: all sponsors',
+            'invoices': [_print_context(one) for one in invoice.invoices],
+            'combined': {
+                'period': invoice.period,
+                'sponsor_count': len(invoice.invoices),
+                'sale_count': invoice.sale_count,
+                'total': _usd(invoice.total_usd),
+                'fee_rate': invoice.fee_rate_percent,
+                'total_fee': _fee(invoice.total_fee_usd),
+            },
+        }
+    else:
+        single = _print_context(invoice)
+        context = {'title': f'Invoice: {single["sponsor"]}', 'invoices': [single]}
+    html = render_to_string('reports/invoice_export.html', context)
     return HttpResponse(
         html,
         content_type='text/html; charset=utf-8',
@@ -196,26 +253,25 @@ def invoice_html_response(invoice):
     )
 
 
-def invoice_pdf_response(invoice):
-    context = _print_context(invoice)
-    output = BytesIO()
-    title_text = f'Invoice: {context["sponsor"]}'
-    document = SimpleDocTemplate(
-        output,
-        pagesize=letter,
-        title=title_text,
-        leftMargin=36,
-        rightMargin=36,
-        topMargin=36,
-        bottomMargin=42,
-    )
+def _pdf_styles():
     body = ParagraphStyle('Invoice body', fontName='Helvetica', fontSize=9, leading=12)
-    number = ParagraphStyle('Invoice number', parent=body, alignment=TA_RIGHT)
     heading = ParagraphStyle('Invoice heading', parent=body, fontName='Helvetica-Bold')
-    section = ParagraphStyle('Invoice section', parent=heading, fontSize=12, leading=16)
-    title = ParagraphStyle('Invoice title', parent=heading, fontSize=22, leading=27, spaceAfter=10)
+    return {
+        'body': body,
+        'number': ParagraphStyle('Invoice number', parent=body, alignment=TA_RIGHT),
+        'heading': heading,
+        'section': ParagraphStyle('Invoice section', parent=heading, fontSize=12, leading=16),
+        'title': ParagraphStyle(
+            'Invoice title', parent=heading, fontSize=22, leading=27, spaceAfter=10
+        ),
+    }
 
-    content = [Paragraph(escape(title_text), title)]
+
+def _invoice_story(context, width, styles):
+    """The flowables for one sponsor's invoice."""
+    body, number, heading = styles['body'], styles['number'], styles['heading']
+    section, title = styles['section'], styles['title']
+    content = [Paragraph(escape(f'Invoice: {context["sponsor"]}'), title)]
     for label, value in (
         ('Period', context['period']),
         ('Completed sales', f'{context["sale_count"]:,}'),
@@ -232,7 +288,7 @@ def invoice_pdf_response(invoice):
                 Paragraph(f'<b>${context["total_fee"]}</b>', body),
             ],
         ],
-        colWidths=[document.width / 3] * 3,
+        colWidths=[width / 3] * 3,
         hAlign='LEFT',
     )
     summary.setStyle(
@@ -286,7 +342,7 @@ def invoice_pdf_response(invoice):
         )
         table = LongTable(
             rows,
-            colWidths=[document.width * fraction for fraction in widths],
+            colWidths=[width * fraction for fraction in widths],
             repeatRows=1,
             hAlign='LEFT',
         )
@@ -316,6 +372,44 @@ def invoice_pdf_response(invoice):
             f'<b>Total fee due ({context["fee_rate"]}%):</b> ${context["total_fee"]}', section
         )
     )
+    return content
+
+
+def invoice_pdf_response(invoice):
+    combined = isinstance(invoice, SponsorInvoices)
+    invoices = invoice.invoices if combined else [invoice]
+    title_text = 'Invoices: all sponsors' if combined else f'Invoice: {invoice.scope.sponsor.name}'
+    output = BytesIO()
+    document = SimpleDocTemplate(
+        output,
+        pagesize=letter,
+        title=title_text,
+        leftMargin=36,
+        rightMargin=36,
+        topMargin=36,
+        bottomMargin=42,
+    )
+    styles = _pdf_styles()
+    content = []
+    if combined:
+        # A cover page with the combined totals, then one invoice per sponsor.
+        content.append(Paragraph(escape(title_text), styles['title']))
+        for label, value in (
+            ('Period', invoice.period),
+            ('Sponsors invoiced', f'{len(invoices):,}'),
+            ('Completed sales', f'{invoice.sale_count:,}'),
+            ('Total sales', f'${_usd(invoice.total_usd)}'),
+            (f'Total fee due ({invoice.fee_rate_percent}%)', f'${_fee(invoice.total_fee_usd)}'),
+            ('Generated', invoice.generated_at.strftime('%Y-%m-%d %H:%M:%S UTC')),
+        ):
+            content.append(Paragraph(f'<b>{escape(label)}:</b> {escape(value)}', styles['body']))
+        if not invoices:
+            content.append(Spacer(1, 10))
+            content.append(Paragraph('No completed sales in this period.', styles['body']))
+    for one in invoices:
+        if content:
+            content.append(PageBreak())
+        content.extend(_invoice_story(_print_context(one), document.width, styles))
 
     def footer(canvas, doc):
         canvas.saveState()

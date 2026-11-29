@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import * as api from 'api';
@@ -144,4 +144,70 @@ test('an empty period says so', async () => {
   expect(await screen.findByText('No completed sales in this period')).toBeInTheDocument();
   expect((await screen.findAllByText('$0.00')).length).toBeGreaterThan(0);
   expect(screen.getAllByText('$0.0000').length).toBeGreaterThan(0);
+});
+
+test('builds one invoice for all sponsors, stacked by sponsor', async () => {
+  const beta = {
+    ...invoice,
+    sponsor: { id: 2, name: 'Beta Freight' },
+    sale_count: 1,
+    total_usd: '10.00',
+    total_fee_usd: '0.1000',
+    drivers: [
+      {
+        driver: { id: 30, name: 'Cara Driver', username: 'cara' },
+        sale_count: 1,
+        subtotal_usd: '10.00',
+        fee_usd: '0.1000',
+        items: [
+          {
+            reference: 'S-9',
+            completed_at: '2026-11-12T10:00:00Z',
+            product_name: 'Seat Cushion',
+            unit_price_usd: '10.00',
+            quantity: 1,
+            line_total_usd: '10.00',
+          },
+        ],
+      },
+    ],
+  };
+  api.getInvoice.mockResolvedValue({
+    sponsor: null,
+    all_sponsors: true,
+    start_date: null,
+    end_date: null,
+    generated_at: '2026-11-29T12:00:00Z',
+    sale_count: invoice.sale_count + 1,
+    total_usd: '92.45',
+    fee_rate_percent: '1',
+    total_fee_usd: '0.9245',
+    invoices: [invoice, beta],
+  });
+  api.downloadInvoice.mockRejectedValue(new Error('offline'));
+  renderPage();
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Sponsor organization' }));
+  fireEvent.click(screen.getByRole('option', { name: 'All sponsors' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Build invoice' }));
+
+  expect(await screen.findByRole('heading', { name: 'Invoice: All sponsors' })).toBeInTheDocument();
+  expect(api.getInvoice).toHaveBeenCalledWith({ sponsorId: 'all', startDate: '', endDate: '' });
+  expect(screen.getByText(/All dates · 4 sales · 2 sponsors/)).toBeInTheDocument();
+  const alpha = screen.getByRole('region', { name: 'Alpha Logistics' });
+  expect(within(alpha).getByRole('region', { name: /Alice Driver/ })).toBeInTheDocument();
+  const betaSection = screen.getByRole('region', { name: 'Beta Freight' });
+  expect(within(betaSection).getByText('Seat Cushion')).toBeInTheDocument();
+  expect(within(betaSection).getByText('Beta Freight total')).toBeInTheDocument();
+  const summary = screen.getByRole('group', { name: 'Invoice summary' });
+  expect(within(summary).getByText('$92.45')).toBeInTheDocument();
+  expect(screen.getByText('All sponsors total')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+  await waitFor(() =>
+    expect(api.downloadInvoice).toHaveBeenCalledWith(
+      { sponsorId: 'all', startDate: '', endDate: '' },
+      'csv',
+    ),
+  );
 });

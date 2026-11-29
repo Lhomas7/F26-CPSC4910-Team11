@@ -15,6 +15,7 @@ from .models import (
     DriverSponsorMembership,
     DriverStatusChange,
     PointTransaction,
+    RecurringPointRule,
     SponsorBehavior,
 )
 from .services import MAX_POINT_ADJUSTMENT, MAX_POINT_REASON_LENGTH, can_undo, is_purchase
@@ -211,6 +212,9 @@ class PointHistorySerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_changed_by_name(self, transaction):
+        # Recurring point rules record no person as the actor.
+        if transaction.changed_by_user_id is None:
+            return 'Automated'
         return _display_name(transaction.changed_by_user)
 
     def get_can_undo(self, transaction):
@@ -350,3 +354,80 @@ class DriverNoteSerializer(serializers.ModelSerializer):
     def get_is_author(self, note):
         request = self.context.get('request')
         return bool(request and note.author_id == request.user.pk)
+
+
+class RecurringPointRuleSerializer(serializers.ModelSerializer):
+    """A sponsor's scheduled award or deduction; the sponsor comes from the request."""
+
+    points = serializers.IntegerField(
+        min_value=-MAX_POINT_ADJUSTMENT, max_value=MAX_POINT_ADJUSTMENT
+    )
+    reason = serializers.CharField(trim_whitespace=False, max_length=MAX_REASON_LENGTH + 1)
+
+    class Meta:
+        model = RecurringPointRule
+        fields = (
+            'id',
+            'points',
+            'reason',
+            'frequency',
+            'is_active',
+            'last_run_period',
+            'last_run_at',
+            'created_at',
+        )
+        read_only_fields = ('id', 'last_run_period', 'last_run_at', 'created_at')
+
+    def validate_reason(self, value):
+        return normalize_reason(
+            value,
+            subject='this automatic award',
+            error=lambda code, message: serializers.ValidationError(message, code=code),
+        )
+
+    def validate_points(self, value):
+        if value == 0:
+            raise serializers.ValidationError('Points cannot be zero.')
+        sponsor = self.context['sponsor']
+        amount = abs(value)
+        minimum = sponsor.min_points_per_transaction
+        maximum = sponsor.max_points_per_transaction
+        if minimum is not None and amount < minimum:
+            raise serializers.ValidationError(
+                f'Your organization requires each point change to be at least {minimum:,} points.'
+            )
+        if maximum is not None and amount > maximum:
+            raise serializers.ValidationError(
+                f'Your organization limits each point change to {maximum:,} points.'
+            )
+        return value
+
+    def validate(self, attrs):
+        if self.instance is None:
+            count = RecurringPointRule.objects.filter(sponsor=self.context['sponsor']).count()
+            if count >= RecurringPointRule.MAX_PER_SPONSOR:
+                raise serializers.ValidationError(
+                    f'An organization can have at most {RecurringPointRule.MAX_PER_SPONSOR} '
+                    'automatic awards.'
+                )
+        return attrs
+
+
+class BulkPointAdjustmentSerializer(serializers.Serializer):
+    """Payload for adjusting several drivers at once; the service checks the rest."""
+
+    driver_ids = serializers.JSONField()
+    point_change = serializers.IntegerField()
+    reason = serializers.CharField(trim_whitespace=False, max_length=MAX_REASON_LENGTH + 1)
+
+    def validate_driver_ids(self, value):
+        if value == 'all':
+            return value
+        if (
+            not isinstance(value, list)
+            or not value
+            or len(value) > 500
+            or not all(isinstance(item, int) and not isinstance(item, bool) for item in value)
+        ):
+            raise serializers.ValidationError('Choose at least one driver, or "all".')
+        return sorted(set(value))

@@ -225,15 +225,24 @@ def admin_assign_sponsors(*, driver, sponsors, changed_by_user, notify=True):
     locked_driver = _lock_driver(driver)
     changed = []
     for sponsor in sponsors:
-        membership, _ = DriverSponsorMembership.objects.get_or_create(
+        membership, created = DriverSponsorMembership.objects.get_or_create(
             driver=locked_driver, sponsor=sponsor
         )
         if membership.status == DriverSponsorMembership.APPROVED:
             continue
         was_pending = membership.status == DriverSponsorMembership.PENDING
+        # Only an application the driver already made can be approved; a
+        # membership created right here is an assignment.
+        approving_application = was_pending and not created
         membership.status = DriverSponsorMembership.APPROVED
         membership.save(update_fields=['status', 'updated_at'])
-        _audit(membership, DriverStatusChange.ASSIGNED, changed_by_user)
+        # Approving a pending application is recorded as an approval, the same
+        # as when the sponsor approves it; anything else is an assignment.
+        _audit(
+            membership,
+            DriverStatusChange.APPROVED if approving_application else DriverStatusChange.ASSIGNED,
+            changed_by_user,
+        )
         changed.append(membership)
         if notify:
             transaction.on_commit(
@@ -266,13 +275,14 @@ def admin_remove_sponsor(*, driver, sponsor_id, changed_by_user, reason):
         subject='removing this driver from the sponsor',
         error=lambda code, message: DriverMembershipError('reason', message, code=code),
     )
+    # Removing an application that was never approved is a rejection.
+    rejected = membership.status == DriverSponsorMembership.PENDING
     return _end_membership(
         membership,
-        DriverStatusChange.REMOVED,
+        DriverStatusChange.REJECTED if rejected else DriverStatusChange.REMOVED,
         changed_by_user,
         reason,
-        # Removing an application that was never approved is a rejection.
-        rejected=membership.status == DriverSponsorMembership.PENDING,
+        rejected=rejected,
     )
 
 

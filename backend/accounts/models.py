@@ -63,6 +63,10 @@ class SponsorCompany(models.Model):
     support_email = models.EmailField(blank=True, max_length=254)
     support_phone = models.CharField(blank=True, max_length=16)
     support_hours = models.CharField(blank=True, max_length=200)
+    # An administrator can deactivate an organization: it disappears from
+    # sign-up, its drivers lose its catalog and points, and its sponsor users
+    # cannot sign in. Nothing is deleted, so it can be turned back on.
+    is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -250,7 +254,7 @@ class Notification(models.Model):
         (SPONSOR_DROPPED, 'Dropped from sponsor'),
         (SECURITY, 'Account security'),
         (DRIVER_POINTS, "A driver's points changed"),
-        (DRIVER_APPLICATION, "A driver applied"),
+        (DRIVER_APPLICATION, 'A driver applied'),
         (CATALOG_PRODUCT, 'New reward'),
         (REWARD_PURCHASE, 'Reward purchase'),
     ]
@@ -317,6 +321,54 @@ class PasswordHistory(models.Model):
         ordering = ['-created_at', '-id']
 
 
+class PasswordChangeEvent(models.Model):
+    """Append-only audit record of every password change.
+
+    Unlike PasswordHistory, which keeps only the last few hashes for reuse
+    checks, these rows are never pruned. They are written by
+    accounts.signals.remember_password; callers label the change with
+    accounts.services.password_audit.mark_password_change before saving.
+    """
+
+    SELF_CHANGE = 'self_change'
+    EMAIL_RESET = 'email_reset'
+    ADMIN_SET = 'admin_set'
+    ACCOUNT_CREATED = 'account_created'
+    INVITE_CREATED = 'invite_created'
+    OTHER = 'other'
+    CHANGE_TYPE_CHOICES = [
+        (SELF_CHANGE, 'Changed by the user'),
+        (EMAIL_RESET, 'Reset by email link'),
+        (ADMIN_SET, 'Set by an administrator'),
+        (ACCOUNT_CREATED, 'Set when the account was created'),
+        (INVITE_CREATED, 'Placeholder set for an invited account'),
+        (OTHER, 'Other change'),
+    ]
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name='password_change_events',
+    )
+    # Kept so the audit still names the account after it is deleted or renamed.
+    username = models.CharField(max_length=150)
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='password_changes_made',
+    )
+    change_type = models.CharField(max_length=20, choices=CHANGE_TYPE_CHOICES)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-created_at', '-id')
+        indexes = [models.Index(fields=['created_at'], name='password_event_time_idx')]
+
+
 class SponsorDriverAlert(models.Model):
     """A sponsor's choice to be alerted when one driver's points change.
 
@@ -362,7 +414,12 @@ class SponsorNotificationPreferences(models.Model):
 
 
 class AdminImpersonationEvent(models.Model):
-    """Append-only audit record for an administrator's view-as session."""
+    """Append-only audit record for a View-As session.
+
+    Administrators view as drivers and sponsors; sponsor users view as their
+    own approved drivers. Despite its name, `admin` is whoever was viewing as
+    the target, and `impersonator_role` says which kind of account that was.
+    """
 
     ACTION_CHOICES = [
         ('start', 'Started'),
@@ -374,6 +431,7 @@ class AdminImpersonationEvent(models.Model):
         ('action', 'Acted as user'),
     ]
     ROLE_CHOICES = [('driver', 'Driver'), ('sponsor', 'Sponsor')]
+    IMPERSONATOR_ROLE_CHOICES = [('admin', 'Administrator'), ('sponsor', 'Sponsor user')]
 
     admin = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -388,6 +446,9 @@ class AdminImpersonationEvent(models.Model):
         related_name='impersonation_events_received',
     )
     target_role = models.CharField(max_length=10, choices=ROLE_CHOICES)
+    impersonator_role = models.CharField(
+        max_length=10, choices=IMPERSONATOR_ROLE_CHOICES, default='admin'
+    )
     action = models.CharField(max_length=10, choices=ACTION_CHOICES)
     reason = models.CharField(max_length=64, blank=True)
     ip_address = models.GenericIPAddressField(null=True, blank=True)

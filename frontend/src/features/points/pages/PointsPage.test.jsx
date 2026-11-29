@@ -49,6 +49,7 @@ function mockSponsors(memberships, activeSponsorId = null) {
 
 beforeEach(() => {
   api.getBehaviors.mockResolvedValue([]);
+  api.getPointRules.mockResolvedValue([]);
   mockSponsors([]);
 });
 afterEach(() => jest.clearAllMocks());

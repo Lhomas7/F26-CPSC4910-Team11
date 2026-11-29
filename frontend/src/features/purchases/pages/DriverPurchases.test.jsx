@@ -1,7 +1,15 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
-import { getPurchase, getPurchases, getSponsorPurchase, getSponsorPurchases } from 'api/purchases';
+import {
+  cancelPurchase,
+  cancelSponsorPurchase,
+  getPurchase,
+  getPurchases,
+  getSponsorPurchase,
+  getSponsorPurchases,
+  setSponsorPurchaseStatus,
+} from 'api/purchases';
 import { useAuth } from 'auth/AuthContext';
 import {
   DriverPurchaseDetailPage,
@@ -17,7 +25,7 @@ const purchase = {
   id: 42,
   reference: 'reward-42',
   completed_at: '2026-11-12T19:05:00Z',
-  status: 'completed',
+  status: 'delivered',
   total_points: 1250,
   items: [{ id: 1, product_name: 'Trail Mug', quantity: 2, unit_points: 625 }],
 };
@@ -60,7 +68,7 @@ test('follows the next page and opens the historical purchase details', async ()
 
   expect(await screen.findByText('reward-42')).toBeInTheDocument();
   expect(getPurchase).toHaveBeenCalledWith('42');
-  expect(screen.getByText('Completed')).toBeInTheDocument();
+  expect(screen.getByText('Delivered')).toBeInTheDocument();
   expect(screen.getByText('2 × 625 points')).toBeInTheDocument();
   expect(screen.getByText(/Nov 12, 2026.*[AP]M/)).toHaveAttribute(
     'datetime',
@@ -120,9 +128,9 @@ test('shows an empty filtered Sponsor history after retry and can clear the date
   renderPurchases('/drivers/12/purchases?from=2026-11-12&through=2026-11-12');
 
   fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
-  expect(await screen.findByText(/No completed purchases match/)).toBeInTheDocument();
+  expect(await screen.findByText(/No purchases match/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-  expect(await screen.findByText(/No completed purchases match/)).toBeInTheDocument();
+  expect(await screen.findByText(/No purchases match/)).toBeInTheDocument();
   expect(screen.getByLabelText('From')).toHaveValue('');
   expect(screen.getByLabelText('Through')).toHaveValue('');
   expect(getSponsorPurchases).toHaveBeenLastCalledWith('12', 1, {
@@ -169,4 +177,89 @@ test.each([
   } finally {
     localClock.mockRestore();
   }
+});
+
+describe('order status', () => {
+  const placed = { ...purchase, status: 'placed' };
+
+  test('shows each status as a badge', async () => {
+    getPurchases.mockResolvedValue({
+      results: ['placed', 'shipped', 'delivered', 'cancelled'].map((status, index) => ({
+        ...purchase,
+        id: index + 1,
+        status,
+      })),
+      next: null,
+      previous: null,
+    });
+    renderPurchases();
+
+    for (const label of ['Placed', 'Shipped', 'Delivered', 'Cancelled']) {
+      expect(await screen.findByText(label)).toBeInTheDocument();
+    }
+  });
+
+  test('a driver can cancel a placed order after confirming', async () => {
+    getPurchase.mockResolvedValue(placed);
+    cancelPurchase.mockResolvedValue({ purchase: { ...placed, status: 'cancelled' } });
+    renderPurchases('/purchases/42');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel order' }));
+    const dialog = screen.getByRole('dialog', { name: 'Cancel this order?' });
+    expect(
+      within(dialog).getByText(/1,250 points will be returned to your balance/),
+    ).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel order' }));
+
+    expect(
+      await screen.findByText('Order cancelled. 1,250 points were returned.'),
+    ).toBeInTheDocument();
+    expect(cancelPurchase).toHaveBeenCalledWith(42);
+    expect(screen.getByText('Cancelled')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument();
+  });
+
+  test('a driver cannot cancel once the order has shipped', async () => {
+    getPurchase.mockResolvedValue({ ...purchase, status: 'shipped' });
+    renderPurchases('/purchases/42');
+
+    expect(await screen.findByText('Shipped')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mark delivered' })).not.toBeInTheDocument();
+  });
+
+  test('a sponsor marks an order shipped and sees refusals', async () => {
+    useAuth.mockReturnValue({ user: { id: 3, account_type: 'sponsor' } });
+    getSponsorPurchase.mockResolvedValue(placed);
+    setSponsorPurchaseStatus.mockResolvedValueOnce({ purchase: { ...placed, status: 'shipped' } });
+    setSponsorPurchaseStatus.mockRejectedValueOnce(new Error('Order #42 is delivered.'));
+    renderPurchases('/drivers/7/purchases/42');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark shipped' }));
+
+    expect(await screen.findByText('Order marked shipped.')).toBeInTheDocument();
+    expect(setSponsorPurchaseStatus).toHaveBeenCalledWith('7', 42, 'shipped');
+    expect(screen.queryByRole('button', { name: 'Mark shipped' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mark delivered' }));
+    expect(await screen.findByText('Order #42 is delivered.')).toBeInTheDocument();
+  });
+
+  test('a sponsor can cancel a placed order', async () => {
+    useAuth.mockReturnValue({ user: { id: 3, account_type: 'sponsor' } });
+    getSponsorPurchase.mockResolvedValue(placed);
+    cancelSponsorPurchase.mockResolvedValue({ purchase: { ...placed, status: 'cancelled' } });
+    renderPurchases('/drivers/7/purchases/42');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel order' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel order' }),
+    );
+
+    expect(
+      await screen.findByText('Order cancelled. 1,250 points were returned to the driver.'),
+    ).toBeInTheDocument();
+    expect(cancelSponsorPurchase).toHaveBeenCalledWith('7', 42);
+  });
 });

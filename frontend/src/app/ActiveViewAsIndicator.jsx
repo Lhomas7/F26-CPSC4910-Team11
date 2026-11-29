@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import ViewedIdentitySummary from 'components/primitives/ViewedIdentitySummary';
 import { ViewingAsIcon } from 'components/primitives/Icons';
+import { viewAsAccountLabel } from 'auth/viewAs';
 import { useActiveSponsor } from 'features/sponsors';
 import './ActiveViewAsIndicator.css';
 
@@ -21,6 +22,7 @@ function expiryDetails(value) {
 
 export default function ActiveViewAsIndicator({ user, busy, error, onReturn }) {
   const administrator = user.impersonation.admin;
+  const account = viewAsAccountLabel(user);
   // A driver's sponsors live in the sponsor context; sponsors have one company.
   const sponsors = useActiveSponsor();
   const expiry = useMemo(
@@ -73,11 +75,11 @@ export default function ActiveViewAsIndicator({ user, busy, error, onReturn }) {
         disabled={busy}
         aria-busy={busy}
       >
-        {busy ? 'Returning…' : 'Return to administrator account'}
+        {busy ? 'Returning…' : `Return to ${account} account`}
       </button>
       {error && (
         <div className="view-as-exit-error" role="alert">
-          <strong>Couldn&apos;t return to your administrator account.</strong>
+          <strong>Couldn&apos;t return to your {account} account.</strong>
           <span>
             You are still viewing as {user.name || user.username}, and requests still use their
             access. Check your connection and try again.

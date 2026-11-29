@@ -639,3 +639,25 @@
 .point-balance-chart-dot.is-deduction {
   stroke: var(--danger);
 }
+
+.points-rule-form {
+  align-items: start;
+  display: grid;
+  gap: 0.4rem 0.6rem;
+  grid-template-columns: 7rem minmax(0, 1fr) 9rem auto;
+}
+
+.points-rule-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.points-rule-meta {
+  color: var(--ink-2);
+}
+
+@media (max-width: 42rem) {
+  .points-rule-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

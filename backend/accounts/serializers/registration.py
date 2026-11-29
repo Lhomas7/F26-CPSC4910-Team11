@@ -9,6 +9,7 @@ from ..input_cleaning import (
     unsaved_user_from,
     validate_new_password,
 )
+from ..models import SponsorCompany
 from ..services import public_sponsor_companies
 
 # Bounds one request's work; there is no limit on sponsors over time.
@@ -93,6 +94,12 @@ class DriverRegistrationSerializer(RegistrationSerializer):
     sponsor_ids = SponsorIdsField()
 
 
+EXISTING_ORGANIZATION_MESSAGE = (
+    'An organization with this name already exists. Ask a teammate or an '
+    'administrator to add you to it.'
+)
+
+
 class SponsorRegistrationSerializer(RegistrationSerializer):
     company_name = HumanTextField(max_length=200)
 
@@ -100,4 +107,9 @@ class SponsorRegistrationSerializer(RegistrationSerializer):
         value = ' '.join(value.split())
         if not value:
             raise serializers.ValidationError('Company name is required.')
+        # Self-registration only founds new organizations. Joining an existing
+        # one would hand a stranger its drivers, points and catalog, so
+        # teammates are added by an existing sponsor user or an administrator.
+        if SponsorCompany.objects.filter(name__iexact=value).exists():
+            raise serializers.ValidationError(EXISTING_ORGANIZATION_MESSAGE)
         return value

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { useAuth } from 'auth/AuthContext';
+import { viewAsAccountLabel } from 'auth/viewAs';
 import * as api from 'api';
 import PageHeader from 'app/PageHeader';
 import Avatar from 'components/primitives/Avatar';
@@ -257,8 +258,8 @@ export default function AccountPage() {
             {viewingAs && (
               <p className="banner banner-warning account-view-as-notice">
                 <strong>Account changes are unavailable while viewing as another user.</strong>{' '}
-                Return to your administrator account to change anything here. Password, two-factor
-                authentication, and sign-in activity are hidden for the same reason.
+                Return to your {viewAsAccountLabel(user)} account to change anything here. Password,
+                two-factor authentication, and sign-in activity are hidden for the same reason.
               </p>
             )}
             <section className="card account-card" aria-labelledby="profile-heading">

@@ -42,9 +42,10 @@ from ..input_cleaning import (
     NameField,
     NormalizedEmailField,
 )
-from ..models import SponsorAccount, SponsorCompany
+from ..models import PasswordChangeEvent, SponsorAccount, SponsorCompany
 from . import get_account_type
 from .notify import notify_driver_added
+from .password_audit import mark_password_change
 from .password_reset import build_reset_url, reset_link_lifetime_minutes
 
 logger = logging.getLogger(__name__)
@@ -239,6 +240,46 @@ def parse_upload(text, file_format):
     return rows
 
 
+# ------------------------------------------------------------- accounts
+
+
+def available_username(email):
+    """A free username built from the email's local part, e.g. jamie.rivera2."""
+    User = get_user_model()
+    base = re.sub(r'[^A-Za-z0-9._-]', '', email.split('@', 1)[0])[:24]
+    if len(base) < 3:
+        base = f'{base}user'
+    if base.casefold() in RESERVED_USERNAMES:
+        base = f'{base}.user'
+    candidate = base
+    suffix = 1
+    while User.objects.filter(username__iexact=candidate).exists():
+        suffix += 1
+        candidate = f'{base}{suffix}'
+    return candidate
+
+
+def create_invited_user(data, *, actor):
+    """Create an account the person activates through an emailed password link.
+
+    `data` holds first_name, last_name and email. Callers check the email is
+    unused, attach the role, and queue the invitation email.
+    """
+    user = get_user_model()(
+        username=available_username(data['email']),
+        first_name=data['first_name'],
+        last_name=data['last_name'],
+        email=data['email'],
+        is_active=True,
+    )
+    # Nobody knows this password. The person chooses their own from the
+    # emailed link, so no password is ever written down or sent.
+    user.set_password(secrets.token_urlsafe(32))
+    mark_password_change(user, PasswordChangeEvent.INVITE_CREATED, changed_by=actor)
+    user.save()
+    return user
+
+
 # ------------------------------------------------------------- validation
 
 
@@ -406,7 +447,12 @@ class BulkUploader:
                 row,
                 [{'field': None, 'message': 'This record could not be saved. Try it again.'}],
             )
-        return {**base, 'status': outcome.status, 'subject': outcome.subject, 'message': outcome.message}
+        return {
+            **base,
+            'status': outcome.status,
+            'subject': outcome.subject,
+            'message': outcome.message,
+        }
 
     def _failed(self, base, row, errors):
         return {
@@ -483,33 +529,8 @@ class BulkUploader:
             )
         return users[0] if users else None
 
-    def _available_username(self, email):
-        User = get_user_model()
-        base = re.sub(r'[^A-Za-z0-9._-]', '', email.split('@', 1)[0])[:24]
-        if len(base) < 3:
-            base = f'{base}user'
-        if base.casefold() in RESERVED_USERNAMES:
-            base = f'{base}.user'
-        candidate = base
-        suffix = 1
-        while User.objects.filter(username__iexact=candidate).exists():
-            suffix += 1
-            candidate = f'{base}{suffix}'
-        return candidate
-
     def _new_user(self, data):
-        user = get_user_model()(
-            username=self._available_username(data['email']),
-            first_name=data['first_name'],
-            last_name=data['last_name'],
-            email=data['email'],
-            is_active=True,
-        )
-        # Nobody knows this password. The person chooses their own from the
-        # emailed link, so no password is ever written down or sent.
-        user.set_password(secrets.token_urlsafe(32))
-        user.save()
-        return user
+        return create_invited_user(data, actor=self.actor)
 
     def _driver(self, row):
         data = validated_fields(DriverRowSerializer, row.fields)
@@ -540,12 +561,7 @@ class BulkUploader:
         return Outcome(status, message, email)
 
     def _join_existing_driver(self, user, company):
-        driver = (
-            Driver.objects.select_for_update()
-            .select_related('user')
-            .filter(user=user)
-            .first()
-        )
+        driver = Driver.objects.select_for_update().select_related('user').filter(user=user).first()
         if driver is None or not user.is_active or user.is_staff or user.is_superuser:
             raise RowError(
                 'This email address is already used by an account that cannot be added as a '

@@ -346,6 +346,7 @@ export default function AddUserPage() {
                     {organizations.map((org) => (
                       <option key={org.id} value={org.id}>
                         {org.name}
+                        {org.is_active === false ? ' (inactive)' : ''}
                       </option>
                     ))}
                   </select>

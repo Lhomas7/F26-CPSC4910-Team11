@@ -4,6 +4,7 @@ from .models import (
     AdminImpersonationEvent,
     AdminPasswordResetEvent,
     LoginAttempt,
+    PasswordChangeEvent,
     RegistrationEmailCode,
     RegistrationSettings,
     SponsorAccount,
@@ -111,6 +112,24 @@ class TrustedDeviceAdmin(admin.ModelAdmin):
 class AdminPasswordResetEventAdmin(admin.ModelAdmin):
     list_display = ('target', 'requested_by', 'action', 'ip_address', 'created_at')
     list_filter = ('action',)
+    date_hierarchy = 'created_at'
+
+    # Audit rows are append-only; nobody should edit or forge them in the admin.
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(PasswordChangeEvent)
+class PasswordChangeEventAdmin(admin.ModelAdmin):
+    list_display = ('username', 'change_type', 'changed_by', 'ip_address', 'created_at')
+    list_filter = ('change_type',)
+    search_fields = ('username',)
     date_hierarchy = 'created_at'
 
     # Audit rows are append-only; nobody should edit or forge them in the admin.

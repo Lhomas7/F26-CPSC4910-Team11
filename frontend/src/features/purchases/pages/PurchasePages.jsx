@@ -1,10 +1,20 @@
 import { useCallback, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 
-import { getPurchase, getPurchases, getSponsorPurchase, getSponsorPurchases } from 'api/purchases';
+import {
+  cancelPurchase,
+  cancelSponsorPurchase,
+  getPurchase,
+  getPurchases,
+  getSponsorPurchase,
+  getSponsorPurchases,
+  setSponsorPurchaseStatus,
+} from 'api/purchases';
+import { announceNotificationsChanged } from 'app/notificationEvents';
 import PageHeader from 'app/PageHeader';
 import { useAuth } from 'auth/AuthContext';
 import sessionIdentity from 'auth/sessionIdentity';
+import Modal from 'components/feedback/Modal';
 import StatePanel from 'components/feedback/StatePanel';
 import useApiRequest from 'hooks/useApiRequest';
 import './DriverPurchases.css';
@@ -26,9 +36,148 @@ function PurchaseTime({ value }) {
   );
 }
 
+const STATUS_BADGES = {
+  placed: ['Placed', 'badge-neutral'],
+  shipped: ['Shipped', 'badge-warning'],
+  delivered: ['Delivered', 'badge-success'],
+  cancelled: ['Cancelled', 'badge-danger'],
+};
+
 function PurchaseStatus({ status }) {
+  const [label, tone] = STATUS_BADGES[status] || ['Status unavailable', ''];
+  return <span className={`badge ${tone}`.trim()}>{label}</span>;
+}
+
+/**
+ * Order changes for one purchase. Drivers may cancel a placed order; sponsors
+ * may also mark it shipped and then delivered. Every change goes through the
+ * server, which refuses it if the order has moved on in the meantime.
+ */
+function PurchaseActions({ purchase, onChanged, driverId }) {
+  const sponsor = Boolean(driverId);
+  const [busy, setBusy] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [failure, setFailure] = useState('');
+  const { status } = purchase;
+  const canCancel = status === 'placed';
+  const next = sponsor
+    ? [
+        status === 'placed' && ['shipped', 'Mark shipped'],
+        (status === 'placed' || status === 'shipped') && ['delivered', 'Mark delivered'],
+      ].filter(Boolean)
+    : [];
+  if (!canCancel && !next.length && !notice && !failure) return null;
+
+  const run = async (kind, work, success) => {
+    setBusy(kind);
+    setNotice('');
+    setFailure('');
+    try {
+      const result = await work();
+      onChanged(result.purchase);
+      setNotice(success(result));
+      announceNotificationsChanged();
+    } catch (error) {
+      setFailure(error.message || 'The order could not be changed.');
+    } finally {
+      setBusy('');
+      setConfirming(false);
+    }
+  };
+
+  const cancel = () =>
+    run(
+      'cancel',
+      () => (sponsor ? cancelSponsorPurchase(driverId, purchase.id) : cancelPurchase(purchase.id)),
+      () =>
+        purchase.total_points
+          ? `Order cancelled. ${pointFormat.format(purchase.total_points)} points were returned${sponsor ? ' to the driver' : ''}.`
+          : 'Order cancelled.',
+    );
+
   return (
-    <span className="badge">{status === 'completed' ? 'Completed' : 'Status unavailable'}</span>
+    <section className="card purchase-card" aria-labelledby="purchase-actions">
+      <h2 id="purchase-actions">Order status</h2>
+      {notice && (
+        <p className="banner banner-success" role="status">
+          {notice}
+        </p>
+      )}
+      {failure && (
+        <p className="banner banner-error" role="alert">
+          {failure}
+        </p>
+      )}
+      {canCancel && !sponsor && (
+        <p className="purchase-note">
+          You can cancel this order until your sponsor ships it. Your points will be returned.
+        </p>
+      )}
+      <div className="purchase-actions">
+        {next.map(([value, label]) => (
+          <button
+            key={value}
+            className="button"
+            type="button"
+            disabled={Boolean(busy)}
+            onClick={() =>
+              run(
+                value,
+                () => setSponsorPurchaseStatus(driverId, purchase.id, value),
+                () => `Order marked ${value}.`,
+              )
+            }
+          >
+            {busy === value ? 'Saving…' : label}
+          </button>
+        ))}
+        {canCancel && (
+          <button
+            className="button button-danger-outline"
+            type="button"
+            disabled={Boolean(busy)}
+            onClick={() => setConfirming(true)}
+          >
+            Cancel order
+          </button>
+        )}
+      </div>
+      {confirming && (
+        <Modal
+          title="Cancel this order?"
+          onClose={busy ? undefined : () => setConfirming(false)}
+          actions={
+            <>
+              <button
+                className="button"
+                type="button"
+                disabled={Boolean(busy)}
+                onClick={() => setConfirming(false)}
+              >
+                Keep order
+              </button>
+              <button
+                className="button button-danger"
+                type="button"
+                disabled={Boolean(busy)}
+                onClick={cancel}
+                data-autofocus
+              >
+                {busy === 'cancel' ? 'Cancelling…' : 'Cancel order'}
+              </button>
+            </>
+          }
+        >
+          <p>
+            {purchase.total_points
+              ? `${pointFormat.format(purchase.total_points)} points will be returned${sponsor ? ' to the driver' : ' to your balance'}. `
+              : ''}
+            This can&apos;t be undone.
+          </p>
+        </Modal>
+      )}
+    </section>
   );
 }
 
@@ -75,10 +224,10 @@ function PurchaseHistory({ page, load, basePath, filters = '', sponsor = false }
     return (
       <StatePanel title="No purchases yet">
         {sponsor ? (
-          <p>No completed purchases match this driver and date range.</p>
+          <p>No purchases match this driver and date range.</p>
         ) : (
           <>
-            <p>Your completed reward purchases will appear here.</p>
+            <p>Your reward purchases will appear here.</p>
             <Link to="/catalog">Browse rewards</Link>
           </>
         )}
@@ -88,7 +237,7 @@ function PurchaseHistory({ page, load, basePath, filters = '', sponsor = false }
 
   return (
     <>
-      <ul className="purchase-list" aria-label="Completed purchases">
+      <ul className="purchase-list" aria-label="Purchases">
         {data.results.map((purchase) => {
           const [firstItem, ...otherItems] = purchase.items;
           const itemSummary = otherItems.length ? ` and ${otherItems.length} more` : '';
@@ -146,8 +295,8 @@ export function DriverPurchaseHistoryPage() {
   );
 }
 
-function PurchaseDetail({ load }) {
-  const { data, status, reload } = useApiRequest(load);
+function PurchaseDetail({ load, driverId }) {
+  const { data, status, reload, setData } = useApiRequest(load);
   if (status !== 'ready') return <PurchaseRequestState status={status} reload={reload} />;
 
   return (
@@ -169,6 +318,7 @@ function PurchaseDetail({ load }) {
           <dd>{pointFormat.format(data.total_points)}</dd>
         </dl>
       </section>
+      <PurchaseActions purchase={data} onChanged={setData} driverId={driverId} />
       <section className="card purchase-card" aria-labelledby="purchase-items">
         <h2 id="purchase-items">Items</h2>
         {data.items.length ? (
@@ -338,7 +488,11 @@ export function SponsorPurchaseDetailPage() {
         }
       />
       {/^[1-9]\d*$/.test(driverId) && /^[1-9]\d*$/.test(purchaseId) ? (
-        <PurchaseDetail key={`${sessionIdentity(user)}:${driverId}:${purchaseId}`} load={load} />
+        <PurchaseDetail
+          key={`${sessionIdentity(user)}:${driverId}:${purchaseId}`}
+          load={load}
+          driverId={driverId}
+        />
       ) : (
         <StatePanel title="Purchase unavailable" />
       )}

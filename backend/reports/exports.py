@@ -166,6 +166,32 @@ def sales_csv_response(report, *, excel_compatible=True):
     return response
 
 
+def table_csv_response(*, title, headings, rows, filters, filename):
+    """A report table as an Excel-friendly CSV, with the filters on every row.
+
+    `filters` is a sequence of (label, value) pairs describing the scope, so a
+    row copied out of the file still says which report and filters it came from.
+    """
+    response = HttpResponse(content_type=CSV_TYPE)
+    response.write('\ufeff')  # Excel recognizes UTF-8 when opening the CSV directly.
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    generated_at = datetime.now(UTC).isoformat(timespec='seconds')
+    metadata = (title, *(value for _, value in filters), generated_at)
+    writer = csv.writer(response)
+    writer.writerow((*headings, 'Report name', *(label for label, _ in filters), 'Generated (UTC)'))
+    for row in rows:
+        writer.writerow(_safe_csv_cell(value) for value in (*row, *metadata))
+    return response
+
+
+def date_range_label(start, end):
+    if not start and not end:
+        return 'All dates'
+    if start and end:
+        return f'{start.isoformat()} to {end.isoformat()}'
+    return f'From {start.isoformat()}' if start else f'Through {end.isoformat()}'
+
+
 def sales_utf8_csv_response(report):
     return sales_csv_response(report, excel_compatible=False)
 

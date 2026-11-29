@@ -331,6 +331,7 @@ export default function SponsorAccountPage() {
                     {organizations.map((org) => (
                       <option value={org.id} key={org.id}>
                         {org.name}
+                        {org.is_active === false ? ' (inactive)' : ''}
                       </option>
                     ))}
                   </select>

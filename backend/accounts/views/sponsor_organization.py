@@ -1,6 +1,7 @@
 import logging
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
@@ -10,16 +11,19 @@ from rest_framework.permissions import SAFE_METHODS, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from ..models import SponsorAccount as SponsorAccountModel
 from ..models import SponsorCompany
 from ..permissions import DriverOrSponsor, MFAEnrolled, SponsorAccount
 from ..serializers import (
     SponsorOrganizationSerializer,
     SponsorPointLimitsSerializer,
     SponsorPricingSerializer,
+    SponsorTeamMemberCreateSerializer,
     SponsorTeamMemberSerializer,
     SponsorTeamMemberStatusSerializer,
 )
 from ..services import get_account_type
+from ..services.bulk_upload import create_invited_user, send_invitations_in_background
 from ..services.reauth import current_password_error
 
 logger = logging.getLogger(__name__)
@@ -159,6 +163,42 @@ class SponsorTeamListView(SponsorTeamMixin, APIView):
             SponsorTeamMemberSerializer(members, many=True, context={'request': request}).data
         )
 
+    def post(self, request):
+        """Add a sponsor user to this company; they choose a password from an emailed link."""
+        refuse_while_viewing_as(request, 'adding a teammate')
+        serializer = SponsorTeamMemberCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        if email_in_use(data['email']):
+            return Response(
+                {'email': ['An account with this email address already exists.']},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        # Adding someone who can run the program is confirmed like turning one off.
+        error = current_password_error(request.user, data.get('current_password'))
+        if error:
+            return error
+
+        company = request.user.sponsor_account.company
+        with transaction.atomic():
+            member = create_invited_user(data, actor=request.user)
+            SponsorAccountModel.objects.create(user=member, company=company)
+            transaction.on_commit(
+                lambda: send_invitations_in_background([(member, company.name, 'sponsor')])
+            )
+        logger.info('Sponsor user %s added sponsor user %s.', request.user.pk, member.pk)
+        return Response(
+            SponsorTeamMemberSerializer(member, context={'request': request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+def email_in_use(email, *, exclude=None):
+    users = get_user_model().objects.filter(email__iexact=email)
+    if exclude is not None:
+        users = users.exclude(pk=exclude.pk)
+    return users.exists()
+
 
 @method_decorator(never_cache, name='dispatch')
 class SponsorTeamMemberView(SponsorTeamMixin, APIView):
@@ -168,12 +208,13 @@ class SponsorTeamMemberView(SponsorTeamMixin, APIView):
         refuse_while_viewing_as(request, "changing a teammate's account")
         serializer = SponsorTeamMemberStatusSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        is_active = serializer.validated_data['is_active']
+        data = serializer.validated_data
+        is_active = data.get('is_active', None)
 
         # Another company's sponsor, an administrator, and an unknown id all
         # look the same, so this cannot be used to explore other organizations.
         member = get_object_or_404(self.team_queryset(request), pk=user_id)
-        if member.pk == request.user.pk:
+        if member.pk == request.user.pk and is_active is not None:
             return Response(
                 {
                     'code': 'cannot_change_self',
@@ -183,16 +224,38 @@ class SponsorTeamMemberView(SponsorTeamMixin, APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if member.is_active != is_active:
-            # Turning an account off or back on changes who can sign in, so the
-            # sponsor confirms it is really them (counts toward the sign-in lockout).
-            error = current_password_error(
-                request.user, serializer.validated_data.get('current_password')
+        email = data.get('email')
+        email_changed = email is not None and email.casefold() != (member.email or '').casefold()
+        if email_changed and email_in_use(email, exclude=member):
+            return Response(
+                {'email': ['An account with this email address already exists.']},
+                status=status.HTTP_400_BAD_REQUEST,
             )
+        status_changed = is_active is not None and member.is_active != is_active
+        if status_changed or email_changed:
+            # Turning an account off or on changes who can sign in, and the email
+            # decides who can reset its password, so the sponsor confirms it is
+            # really them (counts toward the sign-in lockout).
+            error = current_password_error(request.user, data.get('current_password'))
             if error:
                 return error
+
+        changed = [
+            field
+            for field in ('first_name', 'last_name')
+            if field in data and data[field] != getattr(member, field)
+        ]
+        for field in changed:
+            setattr(member, field, data[field])
+        if email_changed:
+            member.email = email
+            changed.append('email')
+        if status_changed:
             member.is_active = is_active
-            member.save(update_fields=['is_active'])
+            changed.append('is_active')
+        if changed:
+            member.save(update_fields=changed)
+        if status_changed:
             logger.info(
                 'Sponsor user %s %s sponsor user %s.',
                 request.user.pk,

@@ -675,15 +675,17 @@ class AdminDriverDetailTests(APITestCase):
                 ('Palmetto Freight', 'approved'),
             ],
         )
-        # Only the two new approvals are audited; the existing one is untouched.
-        assigned = DriverStatusChange.objects.filter(
-            driver=driver, action=DriverStatusChange.ASSIGNED, changed_by_user=self.admin
-        )
+        # Only the two changes are audited; the existing membership is untouched.
+        # The new sponsor is an assignment; the pending application an approval.
+        audited = DriverStatusChange.objects.filter(driver=driver, changed_by_user=self.admin)
         self.assertCountEqual(
-            assigned.values_list('sponsor__name', flat=True),
-            ['Blue Ridge Logistics', 'Coastal Carriers'],
+            audited.values_list('sponsor__name', 'action'),
+            [
+                ('Blue Ridge Logistics', DriverStatusChange.ASSIGNED),
+                ('Coastal Carriers', DriverStatusChange.APPROVED),
+            ],
         )
-        self.assertEqual(response.data['status_history'][0]['action'], 'assigned')
+        self.assertEqual(response.data['status_history'][0]['action'], 'approved')
 
     def test_admin_removes_one_sponsor_without_touching_the_others(self):
         driver = self.driver_user.driver_profile
@@ -726,8 +728,9 @@ class AdminDriverDetailTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
         self.assertEqual(membership_status(driver, self.other_company), 'rejected')
+        # Audited as a rejection, the same as when the sponsor declines it.
         self.assertEqual(
-            DriverStatusChange.objects.get(driver=driver).action, DriverStatusChange.REMOVED
+            DriverStatusChange.objects.get(driver=driver).action, DriverStatusChange.REJECTED
         )
         notice = Notification.objects.get(user=self.driver_user)
         self.assertIn('declined your application', notice.message)
