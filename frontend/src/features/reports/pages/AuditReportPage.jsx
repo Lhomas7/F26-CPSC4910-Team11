@@ -11,6 +11,7 @@ import ReportCell from '../components/ReportCell';
 import ReportTabs from '../components/ReportTabs';
 import { saveFile } from '../utils/format';
 import './SalesReportsPage.css';
+import './InvoicePage.css';
 
 const PAGE_SIZE = 50;
 

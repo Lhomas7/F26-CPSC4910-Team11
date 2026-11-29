@@ -6,7 +6,10 @@ const TABS = {
     { to: '/reports/invoices', label: 'Invoices' },
     { to: '/reports/audit', label: 'Audit log' },
   ],
-  sponsor: [{ to: '/reports/audit', label: 'Audit log' }],
+  sponsor: [
+    { to: '/reports', label: 'Point tracking', end: true },
+    { to: '/reports/audit', label: 'Audit log' },
+  ],
 };
 
 /** Links between the reports available to this role. */

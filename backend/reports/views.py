@@ -11,7 +11,7 @@ from rest_framework.views import APIView
 
 from accounts.permissions import AdminAccount, MFAEnrolled, SponsorAccount
 
-from . import audit
+from . import audit, points
 from .exports import (
     build_sales_export,
     date_range_label,
@@ -344,3 +344,75 @@ class SponsorAuditReportView(AuditReportMixin, SponsorReportView):
 class SponsorAuditReportExportView(AuditReportMixin, SponsorReportView):
     def get(self, request):
         return self.export(request)
+
+
+POINT_REPORT_PARAMS = {'driver_id', 'start_date', 'end_date'}
+
+
+@method_decorator(never_cache, name='dispatch')
+class SponsorPointReportOptionsView(SponsorReportView):
+    """Drivers the point tracking report can be narrowed to, including former ones."""
+
+    def get(self, request):
+        _refuse_unknown(request.query_params, set())
+        return Response(
+            {
+                'drivers': [
+                    {
+                        'id': driver.pk,
+                        'name': driver.name,
+                        'username': driver.user.get_username() if driver.user else '',
+                        'status': status,
+                    }
+                    for driver, status in points.report_drivers(self.sponsor())
+                ]
+            }
+        )
+
+
+@method_decorator(never_cache, name='dispatch')
+class SponsorPointReportView(SponsorReportView):
+    def get(self, request):
+        _refuse_unknown(request.query_params, POINT_REPORT_PARAMS)
+        scope = points.parse_point_report_scope(request.query_params, self.sponsor())
+        groups = points.point_tracking_report(scope)
+        return Response(
+            {
+                'scope': {
+                    'sponsor_name': scope.sponsor.name,
+                    'driver_id': scope.driver.pk if scope.driver else None,
+                    'start_date': scope.start_date.isoformat() if scope.start_date else None,
+                    'end_date': scope.end_date.isoformat() if scope.end_date else None,
+                },
+                'summary': points.report_summary(groups),
+                'drivers': [points.serialize_group(group) for group in groups],
+            }
+        )
+
+
+@method_decorator(never_cache, name='dispatch')
+class SponsorPointReportExportView(SponsorReportView):
+    def get(self, request):
+        _refuse_unknown(request.query_params, POINT_REPORT_PARAMS | {'file_format'})
+        if request.query_params.get('file_format') != 'csv':
+            raise ValidationError({'file_format': 'Choose csv.'})
+        scope = points.parse_point_report_scope(request.query_params, self.sponsor())
+        groups = points.point_tracking_report(scope)
+        name = 'driver-point-tracking'
+        if scope.driver:
+            name += f'-driver-{scope.driver.pk}'
+        if scope.start_date:
+            name += f'-from-{scope.start_date.isoformat()}'
+        if scope.end_date:
+            name += f'-to-{scope.end_date.isoformat()}'
+        return table_csv_response(
+            title='Driver Point Tracking',
+            headings=points.HEADINGS,
+            rows=list(points.export_rows(groups)),
+            filters=(
+                ('Sponsor', scope.sponsor.name),
+                ('Driver filter', scope.driver.name if scope.driver else 'All drivers'),
+                ('Date range', date_range_label(scope.start_date, scope.end_date)),
+            ),
+            filename=f'{name}-{timezone.now():%Y-%m-%d}.csv',
+        )

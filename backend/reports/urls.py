@@ -10,6 +10,9 @@ from .views import (
     SalesReportView,
     SponsorAuditReportExportView,
     SponsorAuditReportView,
+    SponsorPointReportExportView,
+    SponsorPointReportOptionsView,
+    SponsorPointReportView,
 )
 
 app_name = 'reports'
@@ -28,4 +31,15 @@ urlpatterns = [
         name='sponsor-audit-export',
     ),
     path('reports/sponsor/audit/', SponsorAuditReportView.as_view(), name='sponsor-audit'),
+    path(
+        'reports/sponsor/points/options/',
+        SponsorPointReportOptionsView.as_view(),
+        name='sponsor-points-options',
+    ),
+    path(
+        'reports/sponsor/points/export/',
+        SponsorPointReportExportView.as_view(),
+        name='sponsor-points-export',
+    ),
+    path('reports/sponsor/points/', SponsorPointReportView.as_view(), name='sponsor-points'),
 ]
