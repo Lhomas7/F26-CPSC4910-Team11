@@ -123,6 +123,69 @@
   margin: 0.8rem 0 0.6rem;
 }
 
+.drivers-bulk-bar {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  justify-content: space-between;
+}
+
+.drivers-bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.driver-card-select {
+  /* Sit above the whole-card link so the checkbox stays clickable. */
+  cursor: pointer;
+  position: absolute;
+  right: 0.8rem;
+  top: 0.8rem;
+  z-index: 1;
+}
+
+.driver-card-select input {
+  accent-color: var(--accent);
+  height: 1.05rem;
+  width: 1.05rem;
+}
+
+.bulk-points-form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.bulk-points-drivers,
+.bulk-points-note {
+  color: var(--ink-2);
+  font-size: 0.82rem;
+  margin: 0;
+}
+
+.bulk-points-mode {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.edit-driver-field textarea {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.5rem 0.7rem;
+  resize: vertical;
+  width: 100%;
+}
+
+.edit-driver-field textarea:focus {
+  border-color: var(--accent);
+  outline: 0;
+}
+
 .driver-card-grid {
   display: grid;
   gap: 0.7rem;

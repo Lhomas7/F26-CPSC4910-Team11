@@ -29,10 +29,12 @@ from .models import (
     DriverNote,
     DriverSponsorMembership,
     PointTransaction,
+    RecurringPointRule,
     SponsorBehavior,
 )
 from .serializers import (
     ActiveSponsorSerializer,
+    BulkPointAdjustmentSerializer,
     DriverMembershipSerializer,
     DriverNoteSerializer,
     DriverRemovalRequestSerializer,
@@ -42,6 +44,7 @@ from .serializers import (
     PointAdjustmentRequestSerializer,
     PointHistorySerializer,
     PointTransactionSerializer,
+    RecurringPointRuleSerializer,
     SponsorBehaviorSerializer,
     SponsorDriverAlertSerializer,
     SponsorDriverProfileSerializer,
@@ -167,6 +170,65 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
                 'balance': result.balance,
             },
             status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=False, methods=['post'], url_path='bulk-points')
+    def bulk_points(self, request):
+        """Award or deduct the same points, for the same reason, for many drivers.
+
+        All or nothing: every driver must be an approved driver of this
+        organization, and if any one change is refused (a limit, or too few
+        points for a deduction) no driver's points change.
+        """
+        payload = BulkPointAdjustmentSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        data = payload.validated_data
+        approved = self.get_queryset().filter(
+            memberships__sponsor_id=request.user.sponsor_account.company_id,
+            memberships__status=DriverSponsorMembership.APPROVED,
+        )
+        if data['driver_ids'] == 'all':
+            drivers = list(approved)
+        else:
+            drivers = list(approved.filter(pk__in=data['driver_ids']))
+            if len(drivers) != len(data['driver_ids']):
+                return Response(
+                    {'driver_ids': ['Choose only approved drivers in your organization.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        if not drivers:
+            return Response(
+                {'driver_ids': ['Your organization has no approved drivers to adjust.']},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        results = []
+        try:
+            with transaction.atomic():
+                for driver in drivers:
+                    try:
+                        result = adjust_driver_points(
+                            driver=driver,
+                            changed_by_user=request.user,
+                            point_change=data['point_change'],
+                            reason=data['reason'],
+                        )
+                    except PointAdjustmentError as error:
+                        error.driver = driver
+                        raise
+                    results.append(
+                        {'driver_id': driver.pk, 'name': driver.name, 'balance': result.balance}
+                    )
+        except PointAdjustmentError as error:
+            message = error.message
+            if error.field == 'point_change' and getattr(error, 'driver', None) is not None:
+                message = f'{error.driver.name}: {message}'
+            return Response(
+                {error.field: [message], 'detail': 'No points were changed.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(
+            {'adjusted': len(results), 'results': results}, status=status.HTTP_201_CREATED
         )
 
     @action(detail=True, methods=['patch'])
@@ -549,4 +611,31 @@ class SponsorBehaviorListView(SponsorBehaviorMixin, generics.ListCreateAPIView):
 
 @method_decorator(never_cache, name='dispatch')
 class SponsorBehaviorDetailView(SponsorBehaviorMixin, generics.RetrieveUpdateDestroyAPIView):
+    http_method_names = ['get', 'patch', 'delete', 'options']
+
+
+class RecurringPointRuleMixin:
+    """A sponsor's own automatic point awards."""
+
+    serializer_class = RecurringPointRuleSerializer
+    permission_classes = [IsAuthenticated, SponsorAccount, MFAEnrolled]
+
+    def get_sponsor(self):
+        return self.request.user.sponsor_account.company
+
+    def get_queryset(self):
+        return RecurringPointRule.objects.filter(sponsor=self.get_sponsor())
+
+    def get_serializer_context(self):
+        return {**super().get_serializer_context(), 'sponsor': self.get_sponsor()}
+
+
+@method_decorator(never_cache, name='dispatch')
+class RecurringPointRuleListView(RecurringPointRuleMixin, generics.ListCreateAPIView):
+    def perform_create(self, serializer):
+        serializer.save(sponsor=self.get_sponsor(), created_by=self.request.user)
+
+
+@method_decorator(never_cache, name='dispatch')
+class RecurringPointRuleDetailView(RecurringPointRuleMixin, generics.RetrieveUpdateDestroyAPIView):
     http_method_names = ['get', 'patch', 'delete', 'options']

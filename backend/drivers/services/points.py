@@ -128,7 +128,25 @@ def adjust_driver_points(
     reason = _normalized_reason(reason)
     sponsor_id = _acting_company_id(changed_by_user, on_behalf_of_company_id)
     _check_sponsor_limits(point_change, sponsor_id)
+    return _apply_point_change(driver, sponsor_id, point_change, reason, changed_by_user)
 
+
+@transaction.atomic
+def award_automated_points(*, driver, sponsor_id, point_change, reason):
+    """Record a scheduled point change with no person as its actor.
+
+    Used by recurring point rules. The same per-transaction limits, approved
+    membership check, balance floor and alerts apply as for a sponsor's change;
+    point history shows the actor as "Automated".
+    """
+    point_change = _validated_point_change(point_change)
+    reason = _normalized_reason(reason)
+    _check_sponsor_limits(point_change, sponsor_id)
+    return _apply_point_change(driver, sponsor_id, point_change, reason, None)
+
+
+def _apply_point_change(driver, sponsor_id, point_change, reason, changed_by_user):
+    """Lock the driver, check membership and balance, then record and announce."""
     driver_id = driver.pk if isinstance(driver, Driver) else driver
     try:
         locked_driver = Driver.objects.select_for_update().get(pk=driver_id)

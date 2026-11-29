@@ -133,3 +133,27 @@ export function deleteDriverNote(driverId, noteId) {
 export function startSponsorViewAs(driverId) {
   return request(`/sponsor/drivers/${driverId}/view-as/`, { method: 'POST' }).then(readJson);
 }
+
+export function getPointRules() {
+  return request('/sponsor/point-rules/').then(readJson);
+}
+
+export function createPointRule(data) {
+  return request('/sponsor/point-rules/', { method: 'POST', body: data }).then(readJson);
+}
+
+export function updatePointRule(ruleId, data) {
+  return request(`/sponsor/point-rules/${ruleId}/`, { method: 'PATCH', body: data }).then(readJson);
+}
+
+export function deletePointRule(ruleId) {
+  return request(`/sponsor/point-rules/${ruleId}/`, { method: 'DELETE' }).then(readJson);
+}
+
+/** Award or deduct points for several drivers at once; `driverIds` may be 'all'. */
+export function adjustDriversPoints(driverIds, pointChange, reason) {
+  return request('/sponsor/drivers/bulk-points/', {
+    method: 'POST',
+    body: { driver_ids: driverIds, point_change: pointChange, reason },
+  }).then(readJson);
+}

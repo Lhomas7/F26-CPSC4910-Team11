@@ -311,3 +311,64 @@ class SponsorBehavior(models.Model):
     @property
     def signed_points(self):
         return self.point_value if self.kind == self.GOOD else -self.point_value
+
+
+class RecurringPointRule(models.Model):
+    """Points a sponsor awards (or deducts) automatically on a schedule.
+
+    The award_recurring_points management command runs each active rule once
+    per period for every APPROVED driver of the sponsor. `last_run_period`
+    stores the period key it last ran for (e.g. 2026-11-29, 2026-W48 or
+    2026-11), so running the command again in the same period does nothing.
+    """
+
+    DAILY = 'daily'
+    WEEKLY = 'weekly'
+    MONTHLY = 'monthly'
+    FREQUENCY_CHOICES = [
+        (DAILY, 'Daily'),
+        (WEEKLY, 'Weekly'),
+        (MONTHLY, 'Monthly'),
+    ]
+    MAX_PER_SPONSOR = 20
+
+    sponsor = models.ForeignKey(
+        'accounts.SponsorCompany',
+        on_delete=models.CASCADE,
+        related_name='recurring_point_rules',
+    )
+    points = models.IntegerField()
+    reason = models.CharField(max_length=500)
+    frequency = models.CharField(max_length=10, choices=FREQUENCY_CHOICES)
+    is_active = models.BooleanField(default=True)
+    last_run_period = models.CharField(max_length=20, blank=True)
+    last_run_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='recurring_point_rules_created',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('frequency', '-points', 'id')
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(points=0),
+                name='recurring_rule_points_nonzero',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.sponsor}: {self.points:+} {self.frequency} ({self.reason})'
+
+    def period_key(self, when):
+        """The schedule period `when` (a date) falls in, as a sortable string."""
+        if self.frequency == self.DAILY:
+            return when.isoformat()
+        if self.frequency == self.WEEKLY:
+            year, week, _ = when.isocalendar()
+            return f'{year}-W{week:02d}'
+        return f'{when.year}-{when.month:02d}'

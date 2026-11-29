@@ -12,6 +12,7 @@ import { ArrowRightIcon } from 'components/primitives/Icons';
 import useApiRequest from 'hooks/useApiRequest';
 import BehaviorList from '../components/BehaviorList';
 import BehaviorManager from '../components/BehaviorManager';
+import RecurringRulesPanel from '../components/RecurringRulesPanel';
 import PointHistoryList from '../components/PointHistoryList';
 import useDriverPointsRefresh from 'features/cart/useDriverPointsRefresh';
 import { useActiveSponsor } from 'features/sponsors';
@@ -418,6 +419,7 @@ function SponsorPoints() {
           />
         )}
 
+        <RecurringRulesPanel />
         <BehaviorManager />
       </main>
     </>

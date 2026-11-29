@@ -182,6 +182,22 @@ python manage.py check --deploy      # should report no issues
 Smoke test after every deploy: `GET /api/health/` returns `{"status": "ok"}`
 (HTTP 200) when the database is reachable, 503 otherwise.
 
+## Scheduled jobs
+
+Docker Compose runs two background loops next to `web`, using the same image and
+environment. Both commands are safe to run at any time and as often as you like.
+
+| Service | Command | Every | What it does |
+| --- | --- | --- | --- |
+| `catalog-sync` | `python manage.py sync_catalog_products --limit 100` | hour | Refreshes the price, availability and details of provider products last synced more than 24 hours ago. |
+| `points-scheduler` | `python manage.py award_recurring_points` | hour | Runs each active recurring point rule (Points page → Automatic awards) once per day, ISO week or month for every approved driver of its sponsor. Each rule stores the period it last ran for, so repeat runs in the same period award nothing. |
+
+Without Docker, schedule the same commands with cron or a systemd timer, for
+example `0 * * * * cd /app && python manage.py award_recurring_points`. A
+driver whose award is refused (a sponsor point limit, or too few points for a
+deduction) is skipped and listed in the command output; the other drivers still
+get theirs. Use `--date YYYY-MM-DD` to run as of another day when testing.
+
 ## Still open
 
 - **Staging and release gates.** The workflow currently deploys directly to the
