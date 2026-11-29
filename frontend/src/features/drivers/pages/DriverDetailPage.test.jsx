@@ -62,6 +62,8 @@ function renderDetail() {
 }
 
 beforeEach(() => {
+  // Saved reasons stay unloaded unless a test opts in, so they never update late.
+  api.getBehaviors.mockReturnValue(new Promise(() => {}));
   useAuth.mockReturnValue({ user: { account_type: 'sponsor' } });
   api.getDriver.mockResolvedValue(driver);
   api.getPointHistory.mockResolvedValue(history);

@@ -1,5 +1,5 @@
 from django.contrib.auth import get_user_model
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
@@ -29,6 +29,7 @@ from ..serializers import (
     AdminDriverSponsorAssignSerializer,
     AdminDriverSponsorRemoveSerializer,
     AdminSponsorDetailSerializer,
+    AdminSponsorOrganizationSerializer,
     AdminUserCreateSerializer,
     AdminUserListSerializer,
     RegistrationSettingsSerializer,
@@ -176,12 +177,56 @@ class AdminUserListView(APIView):
         )
 
 
+def _organizations_with_counts():
+    return SponsorCompany.objects.annotate(
+        sponsor_count=Count('sponsor_accounts', distinct=True),
+        driver_count=Count(
+            'driver_memberships',
+            filter=Q(driver_memberships__status='approved'),
+            distinct=True,
+        ),
+    )
+
+
+@method_decorator(never_cache, name='dispatch')
 class AdminSponsorCompanyListView(APIView):
     permission_classes = [IsAdminUser, MFAEnrolled]
 
     def get(self, request):
         companies = SponsorCompany.objects.order_by('name')
+        # ?detail=1 gives the full records for the organizations panel; the
+        # short form is what the pickers across the admin pages use.
+        if request.query_params.get('detail'):
+            companies = _organizations_with_counts().order_by('name')
+            return Response(AdminSponsorOrganizationSerializer(companies, many=True).data)
         return Response(SponsorCompanySerializer(companies, many=True).data)
+
+    def post(self, request):
+        serializer = AdminSponsorOrganizationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        company = serializer.save()
+        company = _organizations_with_counts().get(pk=company.pk)
+        return Response(
+            AdminSponsorOrganizationSerializer(company).data, status=status.HTTP_201_CREATED
+        )
+
+
+@method_decorator(never_cache, name='dispatch')
+class AdminSponsorCompanyDetailView(APIView):
+    permission_classes = [IsAdminUser, MFAEnrolled]
+    http_method_names = ['get', 'patch', 'options']
+
+    def get(self, request, company_id):
+        company = get_object_or_404(_organizations_with_counts(), pk=company_id)
+        return Response(AdminSponsorOrganizationSerializer(company).data)
+
+    def patch(self, request, company_id):
+        company = get_object_or_404(SponsorCompany, pk=company_id)
+        serializer = AdminSponsorOrganizationSerializer(company, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        company = _organizations_with_counts().get(pk=company.pk)
+        return Response(AdminSponsorOrganizationSerializer(company).data)
 
 
 class AdminRegistrationSettingsView(APIView):

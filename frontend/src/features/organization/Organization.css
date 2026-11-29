@@ -140,3 +140,49 @@
   border-color: var(--danger-line);
   color: var(--danger-ink);
 }
+
+.organization-team-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.75rem;
+}
+
+.organization-team-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.teammate-form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.teammate-form p {
+  margin: 0;
+}
+
+.teammate-field {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.teammate-field label {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.teammate-field input {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  color: var(--ink);
+  font: inherit;
+  padding: 0.5rem 0.7rem;
+  width: 100%;
+}
+
+.teammate-field .error {
+  color: var(--danger);
+  font-size: 0.8rem;
+}

@@ -24,6 +24,7 @@ from ..middleware import (
     impersonator_role,
 )
 from ..models import AdminImpersonationEvent, PasswordChangeEvent
+from ..permissions import ORGANIZATION_INACTIVE_MESSAGE
 from ..sensitive import hide_sensitive_data
 from ..serializers import (
     ChangePasswordSerializer,
@@ -107,6 +108,15 @@ class LoginView(AnonymousAPIView):
             return Response(
                 {'detail': 'Invalid username or password.'},
                 status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if get_account_type(user) == 'sponsor' and not user.sponsor_account.company.is_active:
+            # Checked after the password, so this never reveals which
+            # organization an unknown username belongs to.
+            record_login_attempt(username, successful=False, user=user)
+            return Response(
+                {'detail': ORGANIZATION_INACTIVE_MESSAGE, 'code': 'organization_inactive'},
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         mfa = getattr(user, 'mfa_settings', None)

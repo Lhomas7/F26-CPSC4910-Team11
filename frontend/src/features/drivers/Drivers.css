@@ -1527,3 +1527,20 @@
   font-size: 0.72rem;
   padding: 0.15rem 0.6rem;
 }
+
+.saved-reasons {
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 0.85rem;
+}
+
+.saved-reasons-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.saved-reasons-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}

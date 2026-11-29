@@ -10,8 +10,9 @@ SESSION_KEY = 'active_sponsor_id'
 
 
 def _approved(driver):
+    # A deactivated organization's catalog, cart and points are off for its drivers.
     return DriverSponsorMembership.objects.filter(
-        driver=driver, status=DriverSponsorMembership.APPROVED
+        driver=driver, status=DriverSponsorMembership.APPROVED, sponsor__is_active=True
     )
 
 

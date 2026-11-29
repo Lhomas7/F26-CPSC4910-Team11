@@ -5,6 +5,10 @@ import PointAdjustmentPanel from './PointAdjustmentPanel';
 
 jest.mock('api');
 
+beforeEach(() => {
+  // Saved reasons stay unloaded unless a test opts in, so they never update late.
+  api.getBehaviors.mockReturnValue(new Promise(() => {}));
+});
 afterEach(() => jest.clearAllMocks());
 
 test('awards points with a normalized required reason', async () => {
@@ -173,4 +177,44 @@ test('going back from the review step saves nothing and keeps the entry', () => 
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   expect(screen.getByLabelText('Points')).toHaveValue('15');
   expect(api.adjustDriverPoints).not.toHaveBeenCalled();
+});
+
+describe('saved reasons', () => {
+  const behaviors = [
+    { id: 1, kind: 'good', description: 'Clean roadside inspection', point_value: 50 },
+    { id: 2, kind: 'bad', description: 'Hard braking', point_value: 10 },
+  ];
+
+  test('fills the reason and points from a saved behavior for the chosen type', async () => {
+    api.getBehaviors.mockResolvedValue(behaviors);
+    api.adjustDriverPoints.mockResolvedValue({ balance: 15, transaction: { id: 2 } });
+    render(
+      <PointAdjustmentPanel driverId={7} driverName="Jamie" balance={25} onAdjusted={jest.fn()} />,
+    );
+
+    const award = await screen.findByRole('button', { name: /Use “Clean roadside inspection”/ });
+    expect(screen.queryByRole('button', { name: /Hard braking/ })).not.toBeInTheDocument();
+    fireEvent.click(award);
+    expect(screen.getByLabelText('Reason')).toHaveValue('Clean roadside inspection');
+    expect(screen.getByLabelText('Points')).toHaveValue('50');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Deduct' }));
+    fireEvent.click(screen.getByRole('button', { name: /Use “Hard braking”/ }));
+    expect(screen.getByLabelText('Reason')).toHaveValue('Hard braking');
+    expect(screen.getByLabelText('Points')).toHaveValue('10');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review deduction' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm deduction' }));
+    await waitFor(() =>
+      expect(api.adjustDriverPoints).toHaveBeenCalledWith(7, -10, 'Hard braking'),
+    );
+  });
+
+  test('shows nothing when no reasons are saved or they fail to load', async () => {
+    api.getBehaviors.mockRejectedValue(new Error('offline'));
+    render(<PointAdjustmentPanel driverId={7} balance={25} onAdjusted={jest.fn()} />);
+
+    await waitFor(() => expect(api.getBehaviors).toHaveBeenCalled());
+    expect(screen.queryByRole('group', { name: 'Saved reasons' })).not.toBeInTheDocument();
+  });
 });

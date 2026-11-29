@@ -75,7 +75,7 @@ test('loads and displays driver account details', async () => {
   const row = within(sponsors).getByRole('row', { name: /Palmetto Freight/ });
   expect(row).toHaveTextContent('Approved');
   expect(row).toHaveTextContent('1,250');
-  expect(within(sponsors).getByText('Approved by sponsor')).toBeInTheDocument();
+  expect(within(sponsors).getByText('Approved', { selector: 'strong' })).toBeInTheDocument();
   expect(within(sponsors).getByText(/by Pat Sponsor/)).toBeInTheDocument();
   expect(screen.getByText('None uploaded')).toBeInTheDocument();
 });
@@ -239,4 +239,73 @@ test('blocks non-admin users without loading driver data', () => {
   renderPage();
   expect(screen.getByRole('heading', { name: /don't have access/i })).toBeInTheDocument();
   expect(api.getAdminDriver).not.toHaveBeenCalled();
+});
+
+describe('pending applications', () => {
+  const pending = {
+    ...account,
+    sponsor_memberships: [
+      ...account.sponsor_memberships,
+      {
+        sponsor: { id: 9, name: 'Blue Ridge Logistics' },
+        status: 'pending',
+        point_balance: 0,
+        updated_at: '2026-11-20T12:00:00Z',
+      },
+    ],
+  };
+  const withStatus = (status, action) => ({
+    ...pending,
+    sponsor_memberships: [
+      account.sponsor_memberships[0],
+      { ...pending.sponsor_memberships[1], status },
+    ],
+    status_history: [
+      {
+        id: 3,
+        sponsor: { id: 9, name: 'Blue Ridge Logistics' },
+        action,
+        reason: action === 'rejected' ? 'Incomplete' : '',
+        changed_by: 'Kylie Gilbert',
+        changed_at: '2026-11-21T12:00:00Z',
+      },
+      ...account.status_history,
+    ],
+  });
+
+  beforeEach(() => api.getAdminDriver.mockResolvedValue(pending));
+
+  test('an administrator approves a pending application', async () => {
+    api.assignDriverSponsors.mockResolvedValue(withStatus('approved', 'approved'));
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Approve for Blue Ridge Logistics' }),
+    );
+
+    expect(await screen.findByText('Approved for Blue Ridge Logistics.')).toBeInTheDocument();
+    expect(api.assignDriverSponsors).toHaveBeenCalledWith('5', [9]);
+    expect(
+      screen.queryByRole('button', { name: 'Approve for Blue Ridge Logistics' }),
+    ).not.toBeInTheDocument();
+  });
+
+  test('an administrator rejects a pending application with a reason', async () => {
+    api.removeDriverSponsor.mockResolvedValue(withStatus('rejected', 'rejected'));
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Reject application to Blue Ridge Logistics' }),
+    );
+    const dialog = screen.getByRole('dialog', {
+      name: "Reject Tasha Greene's application to Blue Ridge Logistics?",
+    });
+    fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'Incomplete' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reject application' }));
+
+    expect(
+      await screen.findByText('Rejected the application to Blue Ridge Logistics.'),
+    ).toBeInTheDocument();
+    expect(api.removeDriverSponsor).toHaveBeenCalledWith('5', 9, 'Incomplete');
+  });
 });

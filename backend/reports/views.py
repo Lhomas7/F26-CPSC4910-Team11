@@ -26,7 +26,7 @@ from .invoice_exports import (
     invoice_html_response,
     invoice_pdf_response,
 )
-from .invoices import build_invoice, parse_invoice_scope
+from .invoices import build_invoice, build_invoices, parse_invoice_scope
 from .print_exports import sales_html_response, sales_pdf_response
 from .services import (
     VIEW_DETAIL,
@@ -211,7 +211,13 @@ class InvoiceView(AdminReportView):
 
     def get(self, request):
         _refuse_unknown(request.query_params, INVOICE_PARAMS)
-        return Response(invoice_data(build_invoice(parse_invoice_scope(request.query_params))))
+        return Response(invoice_data(_build_invoices(request.query_params)))
+
+
+def _build_invoices(params):
+    """One sponsor's invoice, or every sponsor's when sponsor_id=all."""
+    scope = parse_invoice_scope(params)
+    return build_invoice(scope) if scope.sponsor is not None else build_invoices(scope)
 
 
 @method_decorator(never_cache, name='dispatch')
@@ -226,7 +232,7 @@ class InvoiceExportView(AdminReportView):
         exporter = exporters.get(request.query_params.get('file_format'))
         if exporter is None:
             raise ValidationError({'file_format': 'Choose csv, pdf, or html.'})
-        return exporter(build_invoice(parse_invoice_scope(request.query_params)))
+        return exporter(_build_invoices(request.query_params))
 
 
 AUDIT_PARAMS = {'category', 'start_date', 'end_date'}

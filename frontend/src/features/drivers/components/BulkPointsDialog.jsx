@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { adjustDriversPoints } from 'api';
 import { announceNotificationsChanged } from 'app/notificationEvents';
 import Modal from 'components/feedback/Modal';
+import SavedReasons from './SavedReasons';
 
 const MAX_ADJUSTMENT = 1_000_000;
 const MAX_REASON_LENGTH = 500;
@@ -116,6 +117,15 @@ export default function BulkPointsDialog({ drivers, limits, onDone, onCancel }) 
             </button>
           ))}
         </div>
+        <SavedReasons
+          mode={mode}
+          disabled={saving}
+          onPick={({ reason: picked, points }) => {
+            setReason(picked);
+            setAmount(String(points));
+            setErrors({});
+          }}
+        />
         <div className="edit-driver-field">
           <label htmlFor="bulk-points-amount">Points per driver</label>
           <input

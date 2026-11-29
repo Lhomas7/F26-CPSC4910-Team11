@@ -2,6 +2,10 @@ from rest_framework.permissions import BasePermission
 
 from .services import get_account_type, get_mfa_status
 
+ORGANIZATION_INACTIVE_MESSAGE = (
+    'Your organization is not active in the Good Driver program. Contact the program administrator.'
+)
+
 
 class MFAEnrolled(BasePermission):
     """Blocks privileged actions until a required MFA method is enrolled.
@@ -55,7 +59,13 @@ class SponsorAccount(BasePermission):
 
     def has_permission(self, request, view):
         user = request.user
-        return bool(user and user.is_authenticated and get_account_type(user) == 'sponsor')
+        if not (user and user.is_authenticated and get_account_type(user) == 'sponsor'):
+            return False
+        if not user.sponsor_account.company.is_active:
+            # Covers sessions that were already signed in when it was deactivated.
+            self.message = ORGANIZATION_INACTIVE_MESSAGE
+            return False
+        return True
 
 
 class DriverAccount(BasePermission):

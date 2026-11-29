@@ -362,3 +362,92 @@
 .users-settings-message.error {
   color: var(--danger-ink);
 }
+
+.organizations-heading {
+  align-items: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+}
+
+.organizations-list {
+  display: grid;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.organizations-list li {
+  align-items: center;
+  border: 1px solid var(--line-soft);
+  border-radius: 0.5rem;
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  padding: 0.65rem 0.8rem;
+}
+
+.organizations-list li div {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.organizations-list small {
+  color: var(--ink-2);
+}
+
+.organizations-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.organizations-form {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.organizations-field {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.organizations-field label {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.organizations-field input {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  color: var(--ink);
+  font: inherit;
+  padding: 0.5rem 0.7rem;
+  width: 100%;
+}
+
+.organizations-field small {
+  color: var(--ink-2);
+  font-size: 0.8rem;
+}
+
+.organizations-field small.error {
+  color: var(--danger);
+}
+
+.organizations-effects {
+  margin: 0 0 0.75rem;
+  padding-left: 1.2rem;
+}
+
+@media (max-width: 42rem) {
+  .organizations-list li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

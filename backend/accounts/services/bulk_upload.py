@@ -240,6 +240,46 @@ def parse_upload(text, file_format):
     return rows
 
 
+# ------------------------------------------------------------- accounts
+
+
+def available_username(email):
+    """A free username built from the email's local part, e.g. jamie.rivera2."""
+    User = get_user_model()
+    base = re.sub(r'[^A-Za-z0-9._-]', '', email.split('@', 1)[0])[:24]
+    if len(base) < 3:
+        base = f'{base}user'
+    if base.casefold() in RESERVED_USERNAMES:
+        base = f'{base}.user'
+    candidate = base
+    suffix = 1
+    while User.objects.filter(username__iexact=candidate).exists():
+        suffix += 1
+        candidate = f'{base}{suffix}'
+    return candidate
+
+
+def create_invited_user(data, *, actor):
+    """Create an account the person activates through an emailed password link.
+
+    `data` holds first_name, last_name and email. Callers check the email is
+    unused, attach the role, and queue the invitation email.
+    """
+    user = get_user_model()(
+        username=available_username(data['email']),
+        first_name=data['first_name'],
+        last_name=data['last_name'],
+        email=data['email'],
+        is_active=True,
+    )
+    # Nobody knows this password. The person chooses their own from the
+    # emailed link, so no password is ever written down or sent.
+    user.set_password(secrets.token_urlsafe(32))
+    mark_password_change(user, PasswordChangeEvent.INVITE_CREATED, changed_by=actor)
+    user.save()
+    return user
+
+
 # ------------------------------------------------------------- validation
 
 
@@ -489,34 +529,8 @@ class BulkUploader:
             )
         return users[0] if users else None
 
-    def _available_username(self, email):
-        User = get_user_model()
-        base = re.sub(r'[^A-Za-z0-9._-]', '', email.split('@', 1)[0])[:24]
-        if len(base) < 3:
-            base = f'{base}user'
-        if base.casefold() in RESERVED_USERNAMES:
-            base = f'{base}.user'
-        candidate = base
-        suffix = 1
-        while User.objects.filter(username__iexact=candidate).exists():
-            suffix += 1
-            candidate = f'{base}{suffix}'
-        return candidate
-
     def _new_user(self, data):
-        user = get_user_model()(
-            username=self._available_username(data['email']),
-            first_name=data['first_name'],
-            last_name=data['last_name'],
-            email=data['email'],
-            is_active=True,
-        )
-        # Nobody knows this password. The person chooses their own from the
-        # emailed link, so no password is ever written down or sent.
-        user.set_password(secrets.token_urlsafe(32))
-        mark_password_change(user, PasswordChangeEvent.INVITE_CREATED, changed_by=self.actor)
-        user.save()
-        return user
+        return create_invited_user(data, actor=self.actor)
 
     def _driver(self, row):
         data = validated_fields(DriverRowSerializer, row.fields)

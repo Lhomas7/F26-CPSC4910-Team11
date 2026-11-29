@@ -33,6 +33,8 @@ function renderPage(initialEntries) {
 }
 
 beforeEach(() => {
+  // Saved reasons stay unloaded unless a test opts in, so they never update late.
+  api.getBehaviors.mockReturnValue(new Promise(() => {}));
   useAuth.mockReturnValue({ user: { account_type: 'sponsor', company: 'Palmetto Freight' } });
   api.getDrivers.mockResolvedValue(drivers);
   api.getSponsorMfaSetting.mockResolvedValue({ driver_mfa_required: false });

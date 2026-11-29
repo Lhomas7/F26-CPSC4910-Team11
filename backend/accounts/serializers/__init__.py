@@ -41,9 +41,11 @@ from .registration import (
     SponsorRegistrationSerializer,
 )
 from .sponsor_organization import (
+    AdminSponsorOrganizationSerializer,
     SponsorOrganizationSerializer,
     SponsorPointLimitsSerializer,
     SponsorPricingSerializer,
+    SponsorTeamMemberCreateSerializer,
     SponsorTeamMemberSerializer,
     SponsorTeamMemberStatusSerializer,
 )
@@ -84,6 +86,8 @@ __all__ = [
     'SponsorPointLimitsSerializer',
     'SponsorPricingSerializer',
     'SponsorRegistrationSerializer',
+    'AdminSponsorOrganizationSerializer',
+    'SponsorTeamMemberCreateSerializer',
     'SponsorTeamMemberSerializer',
     'SponsorTeamMemberStatusSerializer',
     'validate_code_for_method',

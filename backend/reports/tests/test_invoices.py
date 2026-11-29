@@ -312,3 +312,85 @@ class InvoiceTotalFeeTests(InvoiceTestData):
 
         pdf = self.client.get(self.export_url, {**params, 'file_format': 'pdf'})
         self.assertEqual(pdf.status_code, 200)
+
+
+class AllSponsorInvoiceTests(InvoiceTestData):
+    """sponsor_id=all: one invoice per sponsor with sales, plus combined totals."""
+
+    def all_invoices(self, **params):
+        response = self.client.get(self.url, {'sponsor_id': 'all', **params})
+        self.assertEqual(response.status_code, 200, response.data)
+        return response.data
+
+    def test_one_invoice_per_sponsor_with_combined_totals(self):
+        data = self.all_invoices()
+
+        self.assertTrue(data['all_sponsors'])
+        self.assertEqual(
+            [invoice['sponsor']['name'] for invoice in data['invoices']],
+            ['Alpha Logistics', 'Beta Transit'],
+        )
+        self.assertEqual(data['sale_count'], 5)
+        self.assertEqual(data['total_usd'], '181.45')
+        self.assertEqual(data['invoices'][0], self.invoice() | {'generated_at': ANY_TIME})
+
+    def test_the_period_leaves_out_sponsors_without_sales(self):
+        data = self.all_invoices(start_date='2026-11-10', end_date='2026-11-30')
+
+        self.assertEqual(
+            [invoice['sponsor']['name'] for invoice in data['invoices']], ['Alpha Logistics']
+        )
+        self.assertEqual(data['total_usd'], '52.45')
+
+    def test_cancelled_sales_are_left_out(self):
+        sale = CompletedSale.objects.get(reference='CORA-1')
+        sale.cancelled_at = timezone.now()
+        sale.save(update_fields=['cancelled_at'])
+
+        data = self.all_invoices()
+
+        self.assertEqual(
+            [invoice['sponsor']['name'] for invoice in data['invoices']], ['Alpha Logistics']
+        )
+
+    def test_exports_have_a_section_per_sponsor(self):
+        csv_response = self.client.get(self.export_url, {'sponsor_id': 'all', 'file_format': 'csv'})
+        self.assertEqual(csv_response.status_code, 200)
+        self.assertIn('invoice-all-sponsors', csv_response['Content-Disposition'])
+        rows = list(csv.reader(StringIO(csv_response.content.decode('utf-8-sig'))))
+        self.assertEqual(rows[0], ['Invoices', 'All sponsors'])
+        self.assertIn(['Total sales (USD)', '181.45'], rows)
+        self.assertIn(['Invoice', 'Alpha Logistics'], rows)
+        self.assertIn(['Invoice', 'Beta Transit'], rows)
+
+        html = self.client.get(self.export_url, {'sponsor_id': 'all', 'file_format': 'html'})
+        page = b''.join(html.streaming_content if html.streaming else [html.content]).decode()
+        self.assertIn('Invoices: all sponsors', page)
+        self.assertIn('Invoice: Beta Transit', page)
+
+        pdf = self.client.get(self.export_url, {'sponsor_id': 'all', 'file_format': 'pdf'})
+        self.assertEqual(pdf.status_code, 200)
+        self.assertTrue(b''.join(pdf.streaming_content).startswith(b'%PDF'))
+
+    def test_an_empty_period_has_no_invoices(self):
+        data = self.all_invoices(start_date='2020-01-01', end_date='2020-01-31')
+        self.assertEqual((data['invoices'], data['total_usd']), ([], '0.00'))
+
+        pdf = self.client.get(
+            self.export_url,
+            {
+                'sponsor_id': 'all',
+                'file_format': 'pdf',
+                'start_date': '2020-01-01',
+                'end_date': '2020-01-31',
+            },
+        )
+        self.assertEqual(pdf.status_code, 200)
+
+
+class _AnyTime:
+    def __eq__(self, other):
+        return isinstance(other, str)
+
+
+ANY_TIME = _AnyTime()

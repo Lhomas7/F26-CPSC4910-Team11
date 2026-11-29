@@ -25,7 +25,10 @@ export default function SponsorCheckboxList({
                 checked={selected.includes(sponsor.id)}
                 onChange={(event) => toggle(sponsor.id, event.target.checked)}
               />
-              <span>{sponsor.name}</span>
+              <span>
+                {sponsor.name}
+                {sponsor.is_active === false && <small> (inactive)</small>}
+              </span>
             </label>
           </li>
         ))}

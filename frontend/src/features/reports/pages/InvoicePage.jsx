@@ -33,7 +33,12 @@ function periodText(startDate, endDate) {
   return 'All dates';
 }
 
-/** An administrator's itemized invoice for one sponsor: what each driver bought, and for how much. */
+const ALL_SPONSORS = 'all';
+
+/**
+ * An administrator's itemized invoice: what each driver bought, and for how
+ * much, for one sponsor or for every sponsor at once.
+ */
 export default function InvoicePage() {
   const {
     data: options,
@@ -59,6 +64,7 @@ export default function InvoicePage() {
   const sponsorOptions = useMemo(
     () => [
       { value: '', label: 'Choose a sponsor' },
+      { value: ALL_SPONSORS, label: 'All sponsors' },
       ...(options?.sponsors || []).map((sponsor) => ({
         value: String(sponsor.id),
         label: sponsor.name,
@@ -116,7 +122,7 @@ export default function InvoicePage() {
     <div className="reports-page">
       <PageHeader
         title="Sponsor invoices"
-        subtitle="Itemized purchases and prices for one sponsor, grouped by driver"
+        subtitle="Itemized purchases and prices for one sponsor or all of them, grouped by driver"
         actions={<ReportTabs role="admin" />}
       />
       <main className="reports-content">
@@ -136,8 +142,8 @@ export default function InvoicePage() {
             <div>
               <h2 id="invoice-scope-heading">Invoice</h2>
               <p>
-                Choose a sponsor and an optional billing period. Prices are the ones recorded when
-                each driver checked out.
+                Choose a sponsor, or all sponsors, and an optional billing period. Prices are the
+                ones recorded when each driver checked out.
               </p>
             </div>
             <div className="reports-filter-grid">
@@ -209,12 +215,16 @@ export default function InvoicePage() {
             <div className="invoice-heading">
               <div>
                 <h2 ref={heading} tabIndex={-1} id="invoice-heading">
-                  Invoice: {invoice.sponsor.name}
+                  Invoice: {invoice.all_sponsors ? 'All sponsors' : invoice.sponsor.name}
                 </h2>
                 <p className="reports-scope">
                   {periodText(invoice.start_date, invoice.end_date)} ·{' '}
                   {invoice.sale_count.toLocaleString('en-US')}{' '}
                   {invoice.sale_count === 1 ? 'sale' : 'sales'}
+                  {invoice.all_sponsors &&
+                    ` · ${invoice.invoices.length} ${
+                      invoice.invoices.length === 1 ? 'sponsor' : 'sponsors'
+                    }`}
                 </p>
               </div>
               <div className="invoice-downloads" role="group" aria-label="Download invoice">
@@ -261,29 +271,31 @@ export default function InvoicePage() {
                 <small className="stat-note">Every driver&apos;s fee added together</small>
               </article>
             </div>
-            {invoice.drivers.length === 0 ? (
-              <StatePanel className="reports-state" title="No completed sales in this period">
-                <p>Try a wider date range.</p>
-              </StatePanel>
+            {invoice.all_sponsors ? (
+              invoice.invoices.length === 0 ? (
+                <StatePanel className="reports-state" title="No completed sales in this period">
+                  <p>Try a wider date range.</p>
+                </StatePanel>
+              ) : (
+                <>
+                  {invoice.invoices.map((one) => (
+                    <section
+                      key={one.sponsor.id}
+                      className="invoice-sponsor"
+                      aria-labelledby={`invoice-sponsor-${one.sponsor.id}`}
+                    >
+                      <h3 id={`invoice-sponsor-${one.sponsor.id}`} className="invoice-sponsor-name">
+                        {one.sponsor.name}
+                      </h3>
+                      <SponsorInvoice invoice={one} nested />
+                    </section>
+                  ))}
+                  <InvoiceTotal invoice={invoice} label="All sponsors total" />
+                </>
+              )
             ) : (
-              invoice.drivers.map((group) => (
-                <DriverInvoice
-                  key={group.driver.id}
-                  group={group}
-                  rate={invoice.fee_rate_percent}
-                />
-              ))
+              <SponsorInvoice invoice={invoice} />
             )}
-            <dl className="card invoice-total">
-              <div>
-                <dt>Invoice total</dt>
-                <dd>{money(invoice.total_usd)}</dd>
-              </div>
-              <div>
-                <dt>Total fee due ({Number(invoice.fee_rate_percent)}%)</dt>
-                <dd>{money(invoice.total_fee_usd, 4)}</dd>
-              </div>
-            </dl>
           </section>
         )}
       </main>
@@ -291,14 +303,57 @@ export default function InvoicePage() {
   );
 }
 
-function DriverInvoice({ group, rate }) {
-  const headingId = `invoice-driver-${group.driver.id}`;
+function InvoiceTotal({ invoice, label = 'Invoice total' }) {
+  return (
+    <dl className="card invoice-total">
+      <div>
+        <dt>{label}</dt>
+        <dd>{money(invoice.total_usd)}</dd>
+      </div>
+      <div>
+        <dt>Total fee due ({Number(invoice.fee_rate_percent)}%)</dt>
+        <dd>{money(invoice.total_fee_usd, 4)}</dd>
+      </div>
+    </dl>
+  );
+}
+
+/** One sponsor's drivers and total. `nested` when it is one of several on an all-sponsor invoice. */
+function SponsorInvoice({ invoice, nested = false }) {
+  const scope = nested ? `${invoice.sponsor.id}-` : '';
+  return (
+    <>
+      {invoice.drivers.length === 0 ? (
+        <StatePanel className="reports-state" title="No completed sales in this period">
+          <p>Try a wider date range.</p>
+        </StatePanel>
+      ) : (
+        invoice.drivers.map((group) => (
+          <DriverInvoice
+            key={group.driver.id}
+            group={group}
+            rate={invoice.fee_rate_percent}
+            idPrefix={scope}
+            Heading={nested ? 'h4' : 'h3'}
+          />
+        ))
+      )}
+      <InvoiceTotal
+        invoice={invoice}
+        label={nested ? `${invoice.sponsor.name} total` : 'Invoice total'}
+      />
+    </>
+  );
+}
+
+function DriverInvoice({ group, rate, idPrefix = '', Heading = 'h3' }) {
+  const headingId = `invoice-driver-${idPrefix}${group.driver.id}`;
   return (
     <section className="invoice-driver" aria-labelledby={headingId}>
       <header className="invoice-driver-header">
-        <h3 id={headingId}>
+        <Heading id={headingId}>
           {group.driver.name} <small>@{group.driver.username}</small>
-        </h3>
+        </Heading>
         <p>
           {group.sale_count.toLocaleString('en-US')} {group.sale_count === 1 ? 'sale' : 'sales'} ·
           Subtotal <strong>{money(group.subtotal_usd)}</strong> · Fee ({Number(rate)}%){' '}

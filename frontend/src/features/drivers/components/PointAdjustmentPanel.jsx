@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { adjustDriverPoints } from 'api';
 import { announceNotificationsChanged } from 'app/notificationEvents';
+import SavedReasons from './SavedReasons';
 
 const MAX_ADJUSTMENT = 1_000_000;
 const MAX_REASON_LENGTH = 500;
@@ -148,6 +149,18 @@ export default function PointAdjustmentPanel({
             Deduct
           </button>
         </div>
+        <SavedReasons
+          mode={mode}
+          disabled={saving}
+          onPick={({ reason: picked, points }) => {
+            setReason(picked);
+            setAmount(String(points));
+            setErrors((current) => ({ ...current, amount: undefined, reason: undefined }));
+            setValidationFailed(false);
+            setConfirming(false);
+            setNotice('');
+          }}
+        />
         <form onSubmit={submit} noValidate>
           <div className="point-adjustment-fields">
             <div className="point-adjustment-field">

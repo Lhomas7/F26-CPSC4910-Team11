@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-  <title>Invoice: {{ sponsor }}</title>
+  <title>{{ title }}</title>
   <style>
     body { margin: 2rem auto; padding: 0 1rem; max-width: 60rem; color: #17251d; font: 1rem/1.5 system-ui, sans-serif; }
     h1 { margin: 0 0 0.75rem; }
@@ -25,49 +25,66 @@
       .table-region { overflow: visible; }
       thead { display: table-header-group; }
       section { break-inside: avoid; }
+      article + article { break-before: page; }
     }
   </style>
 </head>
 <body>
   <main>
-    <h1>Invoice: {{ sponsor }}</h1>
+    {% if combined %}
+    <h1>{{ title }}</h1>
     <dl>
-      <dt>Period</dt><dd>{{ period }}</dd>
-      <dt>Completed sales</dt><dd>{{ sale_count }}</dd>
-      <dt>Generated</dt><dd>{{ generated }}</dd>
+      <dt>Period</dt><dd>{{ combined.period }}</dd>
+      <dt>Sponsors invoiced</dt><dd>{{ combined.sponsor_count }}</dd>
+      <dt>Completed sales</dt><dd>{{ combined.sale_count }}</dd>
+      <dt>Total sales</dt><dd>${{ combined.total }}</dd>
+      <dt>Total fee due ({{ combined.fee_rate }}%)</dt><dd>${{ combined.total_fee }}</dd>
     </dl>
-    <table class="summary">
-      <caption>Invoice summary</caption>
-      <thead><tr><th scope="col">Total sales</th><th scope="col">Fee rate</th><th scope="col">Total fee due</th></tr></thead>
-      <tbody><tr><td>${{ total }}</td><td>{{ fee_rate }}%</td><td><strong>${{ total_fee }}</strong></td></tr></tbody>
-    </table>
-    {% for group in drivers %}
-    <section>
-      <h2>{{ group.name }} (@{{ group.username }})</h2>
-      <div class="table-region">
-        <table>
-          <thead><tr>
-            <th scope="col">Sale</th><th scope="col">Completed (UTC)</th><th scope="col">Item</th>
-            <th scope="col" class="number">Unit price</th><th scope="col" class="number">Qty</th><th scope="col" class="number">Line total</th>
-          </tr></thead>
-          <tbody>
-            {% for line in group.lines %}
-            <tr><td>{{ line.reference }}</td><td>{{ line.completed }}</td><td>{{ line.item }}</td>
-              <td class="number">${{ line.unit_price }}</td><td class="number">{{ line.quantity }}</td><td class="number">${{ line.line_total }}</td></tr>
-            {% endfor %}
-          </tbody>
-          <tfoot>
-            <tr><th scope="row" colspan="5">Subtotal ({{ group.sale_count }} sale{{ group.sale_count|pluralize }})</th><td class="number">${{ group.subtotal }}</td></tr>
-            <tr><th scope="row" colspan="5">Fee ({{ fee_rate }}%)</th><td class="number">${{ group.fee }}</td></tr>
-          </tfoot>
-        </table>
-      </div>
-    </section>
+    {% endif %}
+    {% for invoice in invoices %}
+    <article>
+      <h1>Invoice: {{ invoice.sponsor }}</h1>
+      <dl>
+        <dt>Period</dt><dd>{{ invoice.period }}</dd>
+        <dt>Completed sales</dt><dd>{{ invoice.sale_count }}</dd>
+        <dt>Generated</dt><dd>{{ invoice.generated }}</dd>
+      </dl>
+      <table class="summary">
+        <caption>Invoice summary</caption>
+        <thead><tr><th scope="col">Total sales</th><th scope="col">Fee rate</th><th scope="col">Total fee due</th></tr></thead>
+        <tbody><tr><td>${{ invoice.total }}</td><td>{{ invoice.fee_rate }}%</td><td><strong>${{ invoice.total_fee }}</strong></td></tr></tbody>
+      </table>
+      {% for group in invoice.drivers %}
+      <section>
+        <h2>{{ group.name }} (@{{ group.username }})</h2>
+        <div class="table-region">
+          <table>
+            <thead><tr>
+              <th scope="col">Sale</th><th scope="col">Completed (UTC)</th><th scope="col">Item</th>
+              <th scope="col" class="number">Unit price</th><th scope="col" class="number">Qty</th><th scope="col" class="number">Line total</th>
+            </tr></thead>
+            <tbody>
+              {% for line in group.lines %}
+              <tr><td>{{ line.reference }}</td><td>{{ line.completed }}</td><td>{{ line.item }}</td>
+                <td class="number">${{ line.unit_price }}</td><td class="number">{{ line.quantity }}</td><td class="number">${{ line.line_total }}</td></tr>
+              {% endfor %}
+            </tbody>
+            <tfoot>
+              <tr><th scope="row" colspan="5">Subtotal ({{ group.sale_count }} sale{{ group.sale_count|pluralize }})</th><td class="number">${{ group.subtotal }}</td></tr>
+              <tr><th scope="row" colspan="5">Fee ({{ invoice.fee_rate }}%)</th><td class="number">${{ group.fee }}</td></tr>
+            </tfoot>
+          </table>
+        </div>
+      </section>
+      {% empty %}
+      <p>No completed sales in this period.</p>
+      {% endfor %}
+      <p class="grand-total">Invoice total: ${{ invoice.total }}</p>
+      <p class="grand-total">Total fee due ({{ invoice.fee_rate }}%): ${{ invoice.total_fee }}</p>
+    </article>
     {% empty %}
     <p>No completed sales in this period.</p>
     {% endfor %}
-    <p class="grand-total">Invoice total: ${{ total }}</p>
-    <p class="grand-total">Total fee due ({{ fee_rate }}%): ${{ total_fee }}</p>
   </main>
 </body>
 </html>

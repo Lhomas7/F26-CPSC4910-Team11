@@ -79,3 +79,20 @@ export function getRegistrationSettings() {
 export function updateRegistrationSettings(data) {
   return request('/admin/registration-settings/', { method: 'PATCH', body: data }).then(readJson);
 }
+
+/** Every organization with its settings and sponsor and driver counts, for managing them. */
+export function getAdminOrganizationDetails() {
+  return request('/admin/sponsor-organizations/?detail=1').then(readJson);
+}
+
+export function createAdminOrganization(data) {
+  return request('/admin/sponsor-organizations/', { method: 'POST', body: data }).then(readJson);
+}
+
+/** Change an organization's details or settings, or deactivate it with `{ is_active: false }`. */
+export function updateAdminOrganization(companyId, data) {
+  return request(`/admin/sponsor-organizations/${companyId}/`, {
+    method: 'PATCH',
+    body: data,
+  }).then(readJson);
+}

@@ -57,11 +57,11 @@ def driver_sponsor_names(driver):
 
 
 def public_sponsor_companies():
-    """Sponsor organizations a driver may apply to: those with an active sponsor user."""
+    """Sponsor organizations a driver may apply to: active ones with an active sponsor user."""
     from ..models import SponsorCompany
 
     return (
-        SponsorCompany.objects.filter(sponsor_accounts__user__is_active=True)
+        SponsorCompany.objects.filter(is_active=True, sponsor_accounts__user__is_active=True)
         .distinct()
         .order_by('name', 'pk')
     )

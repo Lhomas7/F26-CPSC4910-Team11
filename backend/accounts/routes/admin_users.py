@@ -9,6 +9,7 @@ from ..views.admin_users import (
     AdminImpersonationStartView,
     AdminImpersonationStopView,
     AdminRegistrationSettingsView,
+    AdminSponsorCompanyDetailView,
     AdminSponsorCompanyListView,
     AdminSponsorDetailView,
     AdminUserListView,
@@ -31,6 +32,11 @@ urlpatterns = [
         'admin/sponsor-organizations/',
         AdminSponsorCompanyListView.as_view(),
         name='admin-sponsor-company-list',
+    ),
+    path(
+        'admin/sponsor-organizations/<int:company_id>/',
+        AdminSponsorCompanyDetailView.as_view(),
+        name='admin-sponsor-company-detail',
     ),
     path(
         'admin/registration-settings/',

@@ -56,3 +56,13 @@ export function updatePointLimits(limits) {
     readJson,
   );
 }
+
+/** Add a sponsor user to your company; they get an email to choose their password. */
+export function createTeamMember(data) {
+  return request('/sponsor/team/', { method: 'POST', body: data }).then(readJson);
+}
+
+/** Change a teammate's name or email. Changing the email needs your current password. */
+export function updateTeamMember(userId, data) {
+  return request(`/sponsor/team/${userId}/`, { method: 'PATCH', body: data }).then(readJson);
+}

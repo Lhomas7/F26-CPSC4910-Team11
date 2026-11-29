@@ -63,6 +63,10 @@ class SponsorCompany(models.Model):
     support_email = models.EmailField(blank=True, max_length=254)
     support_phone = models.CharField(blank=True, max_length=16)
     support_hours = models.CharField(blank=True, max_length=200)
+    # An administrator can deactivate an organization: it disappears from
+    # sign-up, its drivers lose its catalog and points, and its sponsor users
+    # cannot sign in. Nothing is deleted, so it can be turned back on.
+    is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

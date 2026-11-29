@@ -89,7 +89,7 @@ class AdminUserListSerializer(serializers.ModelSerializer):
 class SponsorCompanySerializer(serializers.ModelSerializer):
     class Meta:
         model = SponsorCompany
-        fields = ('id', 'name')
+        fields = ('id', 'name', 'is_active')
 
 
 class RegistrationSettingsSerializer(serializers.ModelSerializer):

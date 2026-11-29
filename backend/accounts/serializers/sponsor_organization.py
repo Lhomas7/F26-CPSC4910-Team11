@@ -3,7 +3,7 @@ import re
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
-from ..input_cleaning import HumanTextField, NormalizedEmailField, normalize_human_text
+from ..input_cleaning import HumanTextField, NameField, NormalizedEmailField, normalize_human_text
 from ..models import SponsorCompany
 
 DESCRIPTION_MAX_LENGTH = 1000
@@ -154,6 +154,46 @@ class SponsorPointLimitsSerializer(serializers.ModelSerializer):
         return attrs
 
 
+class AdminSponsorOrganizationSerializer(SponsorOrganizationSerializer):
+    """Everything an administrator manages about an organization, in one place.
+
+    Reuses the sponsor-facing validation for the public details, catalog rate
+    and point limits, and adds whether the organization is active.
+    """
+
+    points_per_dollar = serializers.IntegerField(
+        min_value=1,
+        max_value=100000,
+        required=False,
+        error_messages=SponsorPricingSerializer._declared_fields[
+            'points_per_dollar'
+        ].error_messages,
+    )
+    min_points_per_transaction = _limit_field()
+    max_points_per_transaction = _limit_field()
+    is_active = serializers.BooleanField(required=False)
+    sponsor_count = serializers.IntegerField(read_only=True)
+    driver_count = serializers.IntegerField(read_only=True)
+
+    class Meta(SponsorOrganizationSerializer.Meta):
+        fields = (
+            *SponsorOrganizationSerializer.Meta.fields,
+            'points_per_dollar',
+            'min_points_per_transaction',
+            'max_points_per_transaction',
+            'driver_mfa_required',
+            'is_active',
+            'sponsor_count',
+            'driver_count',
+            'created_at',
+        )
+        read_only_fields = ('id', 'sponsor_count', 'driver_count', 'created_at')
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        return SponsorPointLimitsSerializer(instance=self.instance).validate(attrs)
+
+
 class SponsorTeamMemberSerializer(serializers.ModelSerializer):
     """A sponsor user at the signed-in sponsor's company, for team management."""
 
@@ -162,7 +202,16 @@ class SponsorTeamMemberSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = get_user_model()
-        fields = ('id', 'name', 'username', 'email', 'is_active', 'is_self')
+        fields = (
+            'id',
+            'name',
+            'first_name',
+            'last_name',
+            'username',
+            'email',
+            'is_active',
+            'is_self',
+        )
         read_only_fields = fields
 
     def get_name(self, user):
@@ -174,9 +223,32 @@ class SponsorTeamMemberSerializer(serializers.ModelSerializer):
 
 
 class SponsorTeamMemberStatusSerializer(serializers.Serializer):
-    """Turns one teammate's account off, or back on."""
+    """Changes one teammate: their name, email, or whether the account is on.
 
-    is_active = serializers.BooleanField()
+    Every field is optional. Turning an account off or on, and changing an
+    email (which controls password resets), need the sponsor's password.
+    """
+
+    is_active = serializers.BooleanField(required=False)
+    first_name = NameField(required=False)
+    last_name = NameField(required=False)
+    email = NormalizedEmailField(max_length=254, required=False)
+    current_password = serializers.CharField(
+        write_only=True, required=False, allow_blank=True, trim_whitespace=False
+    )
+
+    def validate(self, attrs):
+        if not set(attrs) - {'current_password'}:
+            raise serializers.ValidationError('Choose something to change.')
+        return attrs
+
+
+class SponsorTeamMemberCreateSerializer(serializers.Serializer):
+    """A new sponsor user for the signed-in sponsor's company."""
+
+    first_name = NameField()
+    last_name = NameField()
+    email = NormalizedEmailField(max_length=254)
     current_password = serializers.CharField(
         write_only=True, required=False, allow_blank=True, trim_whitespace=False
     )
