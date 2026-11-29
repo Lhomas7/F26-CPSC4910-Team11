@@ -21,6 +21,7 @@ test('each account type gets its own sidebar', () => {
     'Catalog',
     'Organization',
     'Bulk upload',
+    'Reports',
     'FAQ',
     'About',
   ]);

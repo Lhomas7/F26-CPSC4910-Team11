@@ -9,12 +9,14 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from ..middleware import client_ip
+from ..models import PasswordChangeEvent
 from ..permissions import MFAEnrolled
 from ..sensitive import hide_sensitive_data
 from ..serializers import ChangePasswordSerializer
 from ..services.admin_password_reset import record_admin_reset_event
 from ..services.device_trust import revoke_devices
 from ..services.notify import notify_password_reset
+from ..services.password_audit import mark_password_change
 from ..services.reauth import current_password_error
 
 logger = logging.getLogger(__name__)
@@ -40,12 +42,13 @@ class AdminSetPasswordView(APIView):
         if error:
             return error
 
-        target = get_object_or_404(
-            get_user_model().objects.exclude(pk=requester.pk), pk=user_id
-        )
+        target = get_object_or_404(get_user_model().objects.exclude(pk=requester.pk), pk=user_id)
         serializer = ChangePasswordSerializer(data=request.data, context={'user': target})
         serializer.is_valid(raise_exception=True)
         target.set_password(serializer.validated_data['password'])
+        mark_password_change(
+            target, PasswordChangeEvent.ADMIN_SET, changed_by=requester, request=request
+        )
         target.save()
         # Changing the hash ends the target's sessions; trusted browsers must
         # answer "Is this your device?" again.

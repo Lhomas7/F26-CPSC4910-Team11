@@ -18,7 +18,7 @@ from rest_framework.views import APIView
 
 from ..input_cleaning import PASSWORD_SPECIAL_CHARACTERS, password_requirements
 from ..middleware import IMPERSONATION_ENDED_KEY, client_ip, impersonation_details
-from ..models import AdminImpersonationEvent
+from ..models import AdminImpersonationEvent, PasswordChangeEvent
 from ..sensitive import hide_sensitive_data
 from ..serializers import (
     ChangePasswordSerializer,
@@ -42,6 +42,7 @@ from ..services.login_audit import record_login_attempt
 from ..services.login_throttle import locked_out_response, lockout_seconds_remaining
 from ..services.mfa import create_mfa_code, verify_backup_code, verify_code
 from ..services.notify import notify_password_reset, notify_unrecognized_sign_in
+from ..services.password_audit import mark_password_change
 from ..services.password_reset import (
     find_resettable_users,
     send_password_reset_emails_in_background,
@@ -363,6 +364,9 @@ class ChangePasswordView(APIView):
         serializer = ChangePasswordSerializer(data=request.data, context={'user': user})
         serializer.is_valid(raise_exception=True)
         user.set_password(serializer.validated_data['password'])
+        mark_password_change(
+            user, PasswordChangeEvent.SELF_CHANGE, changed_by=user, request=request
+        )
         user.save()
 
         return Response(
@@ -425,6 +429,7 @@ class PasswordResetConfirmView(AnonymousAPIView):
         # deletes any session whose hash no longer matches on its next request.
         # It also invalidates this reset link, since the token covers the hash.
         user.set_password(serializer.validated_data['password'])
+        mark_password_change(user, PasswordChangeEvent.EMAIL_RESET, request=request)
         user.save()
         # Whoever reset the password may not be the person who trusted those
         # browsers, so every device has to answer the question again.

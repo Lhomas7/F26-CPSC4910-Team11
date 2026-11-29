@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from rest_framework.exceptions import ValidationError
@@ -8,13 +9,16 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.permissions import AdminAccount, MFAEnrolled
+from accounts.permissions import AdminAccount, MFAEnrolled, SponsorAccount
 
+from . import audit
 from .exports import (
     build_sales_export,
+    date_range_label,
     sales_csv_response,
     sales_utf8_csv_response,
     sales_xlsx_response,
+    table_csv_response,
 )
 from .invoice_exports import (
     invoice_csv_response,
@@ -223,3 +227,120 @@ class InvoiceExportView(AdminReportView):
         if exporter is None:
             raise ValidationError({'file_format': 'Choose csv, pdf, or html.'})
         return exporter(build_invoice(parse_invoice_scope(request.query_params)))
+
+
+AUDIT_PARAMS = {'category', 'start_date', 'end_date'}
+
+
+class SponsorReportView(APIView):
+    """A report about the requesting sponsor's own organization only.
+
+    The organization always comes from the signed-in sponsor account, so no
+    query parameter can point a sponsor at another organization's data. An
+    administrator using View As Sponsor arrives here as that sponsor.
+    """
+
+    permission_classes = [IsAuthenticated, SponsorAccount, MFAEnrolled]
+
+    def sponsor(self):
+        return self.request.user.sponsor_account.company
+
+
+class AuditReportMixin:
+    admin = False
+
+    def allowed_params(self):
+        return AUDIT_PARAMS | {'sponsor_id'} if self.admin else AUDIT_PARAMS
+
+    def audit_scope(self):
+        sponsor = None if self.admin else self.sponsor()
+        return audit.parse_audit_scope(self.request.query_params, sponsor=sponsor, admin=self.admin)
+
+    def scope_data(self, scope):
+        return {
+            'category': scope.category,
+            'sponsor_id': scope.sponsor.pk if scope.sponsor else None,
+            'sponsor_name': scope.sponsor.name if scope.sponsor else None,
+            'start_date': scope.start_date.isoformat() if scope.start_date else None,
+            'end_date': scope.end_date.isoformat() if scope.end_date else None,
+        }
+
+    def report(self, request):
+        _refuse_unknown(request.query_params, self.allowed_params() | {'page', 'page_size'})
+        scope = self.audit_scope()
+        rows = audit.audit_rows(scope)
+        paginator = ReportPagination()
+        page = paginator.paginate_queryset(rows, request, view=self)
+        response = paginator.get_paginated_response([audit.serialize_row(row) for row in page])
+        response.data.update(
+            {
+                'scope': self.scope_data(scope),
+                'categories': [
+                    {'value': value, 'label': audit.CATEGORY_LABELS[value]}
+                    for value in (
+                        audit.ADMIN_CATEGORIES if self.admin else audit.SPONSOR_CATEGORIES
+                    )
+                ],
+            }
+        )
+        return response
+
+    def export(self, request):
+        _refuse_unknown(request.query_params, self.allowed_params() | {'file_format'})
+        if request.query_params.get('file_format') != 'csv':
+            raise ValidationError({'file_format': 'Choose csv.'})
+        scope = self.audit_scope()
+        rows = audit.audit_rows(scope)
+        name = 'audit-log'
+        if scope.category != audit.ALL:
+            name += f'-{scope.category}'
+        if scope.sponsor and self.admin:
+            name += f'-sponsor-{scope.sponsor.pk}'
+        if scope.start_date:
+            name += f'-from-{scope.start_date.isoformat()}'
+        if scope.end_date:
+            name += f'-to-{scope.end_date.isoformat()}'
+        category = (
+            'All categories'
+            if scope.category == audit.ALL
+            else audit.CATEGORY_LABELS[scope.category]
+        )
+        return table_csv_response(
+            title='Audit Log',
+            headings=audit.HEADINGS,
+            rows=[audit.export_row(row) for row in rows],
+            filters=(
+                ('Sponsor filter', scope.sponsor.name if scope.sponsor else 'All sponsors'),
+                ('Category filter', category),
+                ('Date range', date_range_label(scope.start_date, scope.end_date)),
+            ),
+            filename=f'{name}-{timezone.now():%Y-%m-%d}.csv',
+        )
+
+
+@method_decorator(never_cache, name='dispatch')
+class AdminAuditReportView(AuditReportMixin, AdminReportView):
+    admin = True
+
+    def get(self, request):
+        return self.report(request)
+
+
+@method_decorator(never_cache, name='dispatch')
+class AdminAuditReportExportView(AuditReportMixin, AdminReportView):
+    admin = True
+
+    def get(self, request):
+        return self.export(request)
+
+
+@method_decorator(never_cache, name='dispatch')
+class SponsorAuditReportView(AuditReportMixin, SponsorReportView):
+    def get(self, request):
+        return self.report(request)
+
+
+@method_decorator(never_cache, name='dispatch')
+class SponsorAuditReportExportView(AuditReportMixin, SponsorReportView):
+    def get(self, request):
+        return self.export(request)

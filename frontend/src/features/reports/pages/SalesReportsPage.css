@@ -288,3 +288,27 @@
     grid-template-columns: 1fr;
   }
 }
+
+.reports-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.reports-result-success {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.reports-result-failure {
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+
+.reports-points-positive {
+  color: var(--success);
+}
+
+.reports-points-negative {
+  color: var(--danger-ink);
+}

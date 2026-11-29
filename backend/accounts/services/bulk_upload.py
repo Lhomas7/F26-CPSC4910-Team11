@@ -42,9 +42,10 @@ from ..input_cleaning import (
     NameField,
     NormalizedEmailField,
 )
-from ..models import SponsorAccount, SponsorCompany
+from ..models import PasswordChangeEvent, SponsorAccount, SponsorCompany
 from . import get_account_type
 from .notify import notify_driver_added
+from .password_audit import mark_password_change
 from .password_reset import build_reset_url, reset_link_lifetime_minutes
 
 logger = logging.getLogger(__name__)
@@ -406,7 +407,12 @@ class BulkUploader:
                 row,
                 [{'field': None, 'message': 'This record could not be saved. Try it again.'}],
             )
-        return {**base, 'status': outcome.status, 'subject': outcome.subject, 'message': outcome.message}
+        return {
+            **base,
+            'status': outcome.status,
+            'subject': outcome.subject,
+            'message': outcome.message,
+        }
 
     def _failed(self, base, row, errors):
         return {
@@ -508,6 +514,7 @@ class BulkUploader:
         # Nobody knows this password. The person chooses their own from the
         # emailed link, so no password is ever written down or sent.
         user.set_password(secrets.token_urlsafe(32))
+        mark_password_change(user, PasswordChangeEvent.INVITE_CREATED, changed_by=self.actor)
         user.save()
         return user
 
@@ -540,12 +547,7 @@ class BulkUploader:
         return Outcome(status, message, email)
 
     def _join_existing_driver(self, user, company):
-        driver = (
-            Driver.objects.select_for_update()
-            .select_related('user')
-            .filter(user=user)
-            .first()
-        )
+        driver = Driver.objects.select_for_update().select_related('user').filter(user=user).first()
         if driver is None or not user.is_active or user.is_staff or user.is_superuser:
             raise RowError(
                 'This email address is already used by an account that cannot be added as a '

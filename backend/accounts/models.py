@@ -250,7 +250,7 @@ class Notification(models.Model):
         (SPONSOR_DROPPED, 'Dropped from sponsor'),
         (SECURITY, 'Account security'),
         (DRIVER_POINTS, "A driver's points changed"),
-        (DRIVER_APPLICATION, "A driver applied"),
+        (DRIVER_APPLICATION, 'A driver applied'),
         (CATALOG_PRODUCT, 'New reward'),
         (REWARD_PURCHASE, 'Reward purchase'),
     ]
@@ -315,6 +315,54 @@ class PasswordHistory(models.Model):
 
     class Meta:
         ordering = ['-created_at', '-id']
+
+
+class PasswordChangeEvent(models.Model):
+    """Append-only audit record of every password change.
+
+    Unlike PasswordHistory, which keeps only the last few hashes for reuse
+    checks, these rows are never pruned. They are written by
+    accounts.signals.remember_password; callers label the change with
+    accounts.services.password_audit.mark_password_change before saving.
+    """
+
+    SELF_CHANGE = 'self_change'
+    EMAIL_RESET = 'email_reset'
+    ADMIN_SET = 'admin_set'
+    ACCOUNT_CREATED = 'account_created'
+    INVITE_CREATED = 'invite_created'
+    OTHER = 'other'
+    CHANGE_TYPE_CHOICES = [
+        (SELF_CHANGE, 'Changed by the user'),
+        (EMAIL_RESET, 'Reset by email link'),
+        (ADMIN_SET, 'Set by an administrator'),
+        (ACCOUNT_CREATED, 'Set when the account was created'),
+        (INVITE_CREATED, 'Placeholder set for an invited account'),
+        (OTHER, 'Other change'),
+    ]
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name='password_change_events',
+    )
+    # Kept so the audit still names the account after it is deleted or renamed.
+    username = models.CharField(max_length=150)
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='password_changes_made',
+    )
+    change_type = models.CharField(max_length=20, choices=CHANGE_TYPE_CHOICES)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-created_at', '-id')
+        indexes = [models.Index(fields=['created_at'], name='password_event_time_idx')]
 
 
 class SponsorDriverAlert(models.Model):

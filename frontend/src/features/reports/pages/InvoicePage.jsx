@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 
 import * as api from 'api';
 import PageHeader from 'app/PageHeader';
@@ -8,6 +7,7 @@ import StatePanel from 'components/feedback/StatePanel';
 import Skeleton from 'components/feedback/Skeleton';
 import useApiRequest from 'hooks/useApiRequest';
 import ReportCell from '../components/ReportCell';
+import ReportTabs from '../components/ReportTabs';
 import { money, saveFile } from '../utils/format';
 import './SalesReportsPage.css';
 import './InvoicePage.css';
@@ -117,11 +117,7 @@ export default function InvoicePage() {
       <PageHeader
         title="Sponsor invoices"
         subtitle="Itemized purchases and prices for one sponsor, grouped by driver"
-        actions={
-          <Link className="button" to="/reports">
-            Back to sales reports
-          </Link>
-        }
+        actions={<ReportTabs role="admin" />}
       />
       <main className="reports-content">
         {optionsStatus === 'loading' && !options && (

@@ -13,11 +13,17 @@ from rest_framework.views import APIView
 from drivers.models import Driver
 from drivers.services import open_application
 
-from ..models import RegistrationSettings, SponsorAccount, SponsorCompany
+from ..models import (
+    PasswordChangeEvent,
+    RegistrationSettings,
+    SponsorAccount,
+    SponsorCompany,
+)
 from ..sensitive import hide_sensitive_data
 from ..serializers import DriverRegistrationSerializer, SponsorRegistrationSerializer
 from ..services import get_public_user, normalize_company_name, public_sponsor_companies
 from ..services.delivery import send_code_to_address
+from ..services.password_audit import mark_password_change
 from ..services.registration_verification import (
     create_registration_code,
     verify_registration_code,
@@ -101,6 +107,9 @@ class DriverRegistrationView(AnonymousAPIView):
 
         with transaction.atomic():
             user.set_password(data['password'])
+            mark_password_change(
+                user, PasswordChangeEvent.ACCOUNT_CREATED, changed_by=user, request=request
+            )
             user.save()
             driver = Driver.objects.create(user=user, name=user.get_full_name())
             for sponsor in data.get('sponsor_ids', []):
@@ -133,6 +142,9 @@ class SponsorRegistrationView(AnonymousAPIView):
 
         with transaction.atomic():
             user.set_password(data['password'])
+            mark_password_change(
+                user, PasswordChangeEvent.ACCOUNT_CREATED, changed_by=user, request=request
+            )
             user.save()
 
             company_name = normalize_company_name(data['company_name'])
