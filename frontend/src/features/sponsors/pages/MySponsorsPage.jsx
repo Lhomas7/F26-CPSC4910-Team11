@@ -8,6 +8,7 @@ import useApiRequest from 'hooks/useApiRequest';
 import { useActiveSponsor } from '../ActiveSponsorContext';
 import SponsorCheckboxList from '../components/SponsorCheckboxList';
 import membershipStatus from '../membershipStatus';
+import useSponsorPinned from '../useSponsorPinned';
 import useSwitchBlocked from '../useSwitchBlocked';
 import '../Sponsors.css';
 
@@ -162,7 +163,9 @@ export default function MySponsorsPage() {
   const [switchingId, setSwitchingId] = useState(null);
   const [switchError, setSwitchError] = useState('');
   const viewingAs = Boolean(user?.impersonation?.active);
-  const switchBlocked = useSwitchBlocked();
+  const cartBusy = useSwitchBlocked();
+  const pinned = useSponsorPinned();
+  const switchBlocked = cartBusy || pinned;
 
   const switchTo = async (sponsorId) => {
     setSwitchingId(sponsorId);
@@ -208,15 +211,26 @@ export default function MySponsorsPage() {
                 switchingId={switchingId}
                 blocked={switchBlocked}
               />
-              {switchBlocked && (
-                <p className="my-sponsors-note">Finish your purchase before switching sponsors.</p>
+              {pinned ? (
+                <p className="my-sponsors-note">
+                  While you view as this driver, they stay with your organization. Switching
+                  sponsors and applying to other sponsors are unavailable.
+                </p>
+              ) : (
+                cartBusy && (
+                  <p className="my-sponsors-note">
+                    Finish your purchase before switching sponsors.
+                  </p>
+                )
               )}
             </section>
-            <ApplyForm
-              memberships={sponsors.memberships}
-              viewingAs={viewingAs}
-              onApplied={sponsors.setData}
-            />
+            {!pinned && (
+              <ApplyForm
+                memberships={sponsors.memberships}
+                viewingAs={viewingAs}
+                onApplied={sponsors.setData}
+              />
+            )}
           </>
         )}
       </main>

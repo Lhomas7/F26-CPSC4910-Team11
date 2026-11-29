@@ -1,13 +1,22 @@
 import { useCallback, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
-import { approveDriver, getDriver, getPointHistory, getPointTimeline, undoPointChange } from 'api';
+import {
+  approveDriver,
+  getDriver,
+  getPointHistory,
+  getPointTimeline,
+  startSponsorViewAs,
+  undoPointChange,
+} from 'api';
 import PageHeader from 'app/PageHeader';
+import { useAuth } from 'auth/AuthContext';
 import ConfirmDialog from 'components/feedback/ConfirmDialog';
 import Skeleton from 'components/feedback/Skeleton';
 import StatePanel from 'components/feedback/StatePanel';
 import Avatar from 'components/primitives/Avatar';
 import useApiRequest from 'hooks/useApiRequest';
+import { ViewAsConfirmationDialog } from 'features/admin-users';
 import { PointBalanceChart, PointHistoryList } from 'features/points';
 import DriverAlertsPanel from '../components/DriverAlertsPanel';
 import DriverNotesPanel from '../components/DriverNotesPanel';
@@ -20,6 +29,10 @@ import '../Drivers.css';
 export default function DriverDetailPage() {
   const { driverId } = useParams();
   const navigate = useNavigate();
+  const { user, startImpersonation } = useAuth();
+  const [confirmingViewAs, setConfirmingViewAs] = useState(false);
+  const [viewingAs, setViewingAs] = useState(false);
+  const [viewAsError, setViewAsError] = useState('');
   const [saving, setSaving] = useState(false);
   const [approveError, setApproveError] = useState('');
   const [removing, setRemoving] = useState(false);
@@ -98,6 +111,19 @@ export default function DriverDetailPage() {
     });
   };
 
+  const viewAsDriver = async () => {
+    setViewingAs(true);
+    setViewAsError('');
+    try {
+      await startImpersonation(driverId, startSponsorViewAs);
+      navigate('/', { state: { viewAsReturnTo: `/drivers/${driverId}` } });
+    } catch (requestError) {
+      setViewAsError(requestError.message || 'Could not start viewing as this driver.');
+      setConfirmingViewAs(false);
+      setViewingAs(false);
+    }
+  };
+
   const title = driver?.name || 'Driver details';
   const breadcrumbName = driver?.name || '…';
 
@@ -109,9 +135,20 @@ export default function DriverDetailPage() {
         actions={
           status === 'ready' &&
           driver && (
-            <Link className="button" to={`/drivers/${driver.id}/purchases`}>
-              Purchase history
-            </Link>
+            <>
+              <Link className="button" to={`/drivers/${driver.id}/purchases`}>
+                Purchase history
+              </Link>
+              {driver.status === 'approved' && !user?.impersonation?.active && (
+                <button
+                  className="button button-primary"
+                  type="button"
+                  onClick={() => setConfirmingViewAs(true)}
+                >
+                  View as driver
+                </button>
+              )}
+            </>
           )
         }
         breadcrumb={
@@ -121,6 +158,11 @@ export default function DriverDetailPage() {
         }
       />
       <main className="driver-detail-content">
+        {viewAsError && (
+          <p className="banner banner-error" role="alert">
+            {viewAsError}
+          </p>
+        )}
         {status === 'not-found' || status === 'error' ? (
           status === 'not-found' ? (
             <StatePanel headingLevel={1} title="That driver isn't in your organization">
@@ -212,6 +254,23 @@ export default function DriverDetailPage() {
           driver={driver}
           onRemoved={onRemoved}
           onCancel={() => setRemoving(false)}
+        />
+      )}
+
+      {confirmingViewAs && driver && (
+        <ViewAsConfirmationDialog
+          account={{
+            name: driver.name,
+            username: driver.username,
+            role: 'driver',
+            organization: driver.sponsor_name,
+            avatarSrc: driver.profile_picture_url,
+            isActive: true,
+          }}
+          administratorName={user?.name || user?.username || 'your sponsor account'}
+          busy={viewingAs}
+          onConfirm={viewAsDriver}
+          onCancel={() => setConfirmingViewAs(false)}
         />
       )}
     </div>

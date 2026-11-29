@@ -17,7 +17,12 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from ..input_cleaning import PASSWORD_SPECIAL_CHARACTERS, password_requirements
-from ..middleware import IMPERSONATION_ENDED_KEY, client_ip, impersonation_details
+from ..middleware import (
+    IMPERSONATION_ENDED_KEY,
+    client_ip,
+    impersonation_details,
+    impersonator_role,
+)
 from ..models import AdminImpersonationEvent, PasswordChangeEvent
 from ..sensitive import hide_sensitive_data
 from ..serializers import (
@@ -342,6 +347,7 @@ class LogoutView(APIView):
                 admin=request.real_user,
                 target=request.user,
                 target_role=get_account_type(request.user),
+                impersonator_role=impersonator_role(request.session),
                 action='stop',
                 reason='signed_out',
                 ip_address=client_ip(request),

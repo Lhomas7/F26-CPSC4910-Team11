@@ -38,3 +38,16 @@ test('shows a local expiration time and changes to the five-minute warning', () 
     `This recorded session ends in less than five minutes at ${expectedTime}.`,
   );
 });
+
+test('a sponsor viewing as a driver returns to their sponsor account', () => {
+  const viewedBySponsor = {
+    ...user,
+    impersonation: { ...user.impersonation, impersonator_role: 'sponsor' },
+  };
+
+  render(
+    <ActiveViewAsIndicator user={viewedBySponsor} busy={false} error="" onReturn={jest.fn()} />,
+  );
+
+  expect(screen.getByRole('button', { name: 'Return to sponsor account' })).toBeInTheDocument();
+});

@@ -12,10 +12,16 @@ from rest_framework.permissions import SAFE_METHODS, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.middleware import (
+    IMPERSONATION_TARGET_KEY,
+    begin_impersonation,
+    impersonation_details,
+)
 from accounts.models import DriverNotificationPreferences, SponsorCompany, SponsorDriverAlert
 from accounts.permissions import DriverAccount, DriverOrSponsor, MFAEnrolled, SponsorAccount
 from accounts.serializers import DriverAlertSettingsSerializer
-from accounts.services import get_account_type
+from accounts.services import get_account_type, get_public_user
+from accounts.services.impersonation import sponsor_view_as_eligibility
 
 from .active_sponsor import display_sponsor_id, resolve_active_sponsor_id, set_active_sponsor
 from .models import (
@@ -286,6 +292,48 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
             return Response({error.field: [error.message]}, status=response_status)
 
         return Response(DriverStatusChangeSerializer(record).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=['post'], url_path='view-as')
+    def view_as(self, request, pk=None):
+        """Start viewing the site as one of this organization's approved drivers.
+
+        The driver's catalog and points stay pinned to this organization for
+        the whole session, and every change made is audited against the sponsor.
+        """
+        if request.session.get(IMPERSONATION_TARGET_KEY):
+            return Response(
+                {
+                    'code': 'view_as_already_active',
+                    'detail': 'Stop the current view-as session before starting another.',
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        driver = self.get_object()
+        if driver.user is None:
+            return Response(
+                {'code': 'view_as_invalid_role', 'detail': 'This driver has no account.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        ineligible = sponsor_view_as_eligibility(request.user, driver.user)
+        if ineligible:
+            response_status = (
+                status.HTTP_403_FORBIDDEN
+                if ineligible['code'] == 'view_as_not_your_driver'
+                else status.HTTP_400_BAD_REQUEST
+            )
+            return Response(ineligible, status=response_status)
+
+        begin_impersonation(
+            request,
+            driver.user,
+            'driver',
+            sponsor_company_id=request.user.sponsor_account.company_id,
+        )
+        public_user = get_public_user(driver.user)
+        public_user['impersonation'] = impersonation_details(
+            request, driver.user, admin=request.user
+        )
+        return Response(public_user)
 
     @action(detail=False, methods=['post'])
     def link(self, request):

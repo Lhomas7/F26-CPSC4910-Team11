@@ -410,7 +410,12 @@ class SponsorNotificationPreferences(models.Model):
 
 
 class AdminImpersonationEvent(models.Model):
-    """Append-only audit record for an administrator's view-as session."""
+    """Append-only audit record for a View-As session.
+
+    Administrators view as drivers and sponsors; sponsor users view as their
+    own approved drivers. Despite its name, `admin` is whoever was viewing as
+    the target, and `impersonator_role` says which kind of account that was.
+    """
 
     ACTION_CHOICES = [
         ('start', 'Started'),
@@ -422,6 +427,7 @@ class AdminImpersonationEvent(models.Model):
         ('action', 'Acted as user'),
     ]
     ROLE_CHOICES = [('driver', 'Driver'), ('sponsor', 'Sponsor')]
+    IMPERSONATOR_ROLE_CHOICES = [('admin', 'Administrator'), ('sponsor', 'Sponsor user')]
 
     admin = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -436,6 +442,9 @@ class AdminImpersonationEvent(models.Model):
         related_name='impersonation_events_received',
     )
     target_role = models.CharField(max_length=10, choices=ROLE_CHOICES)
+    impersonator_role = models.CharField(
+        max_length=10, choices=IMPERSONATOR_ROLE_CHOICES, default='admin'
+    )
     action = models.CharField(max_length=10, choices=ACTION_CHOICES)
     reason = models.CharField(max_length=64, blank=True)
     ip_address = models.GenericIPAddressField(null=True, blank=True)

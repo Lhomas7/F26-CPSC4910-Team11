@@ -9,7 +9,7 @@ from drivers.active_sponsor import SESSION_KEY as ACTIVE_SPONSOR_KEY
 
 from .models import AdminImpersonationEvent
 from .services import get_account_type, get_mfa_status
-from .services.impersonation import view_as_eligibility
+from .services.impersonation import sponsor_view_as_eligibility, view_as_eligibility
 from .services.session_state import (
     AUTH_AT_KEY,
     LAST_ACTIVITY_KEY,
@@ -21,6 +21,11 @@ IMPERSONATION_TARGET_KEY = 'admin_impersonation_target_id'
 IMPERSONATION_STARTED_KEY = 'admin_impersonation_started_at'
 IMPERSONATION_ENDED_KEY = 'admin_impersonation_ended'
 IMPERSONATION_ROLE_KEY = 'admin_impersonation_target_role'
+# Who started the session: 'admin' (the default, for sessions started before
+# sponsors could view as drivers) or 'sponsor'.
+IMPERSONATOR_ROLE_KEY = 'admin_impersonation_impersonator_role'
+# For a sponsor's session, the organization the driver is pinned to.
+IMPERSONATION_SPONSOR_KEY = 'admin_impersonation_sponsor_id'
 IMPERSONATION_DURATION = timedelta(minutes=30)
 SESSION_EXPIRED_MESSAGE = 'Your session expired. Sign in again to continue.'
 # Refresh the activity stamp at most this often, so ordinary browsing doesn't
@@ -37,8 +42,43 @@ def clear_impersonation(session):
     session.pop(IMPERSONATION_TARGET_KEY, None)
     session.pop(IMPERSONATION_STARTED_KEY, None)
     session.pop(IMPERSONATION_ROLE_KEY, None)
+    session.pop(IMPERSONATOR_ROLE_KEY, None)
+    session.pop(IMPERSONATION_SPONSOR_KEY, None)
     # A sponsor chosen while viewing as a driver belongs to that view only.
     session.pop(ACTIVE_SPONSOR_KEY, None)
+
+
+def impersonator_role(session):
+    return session.get(IMPERSONATOR_ROLE_KEY) or 'admin'
+
+
+def begin_impersonation(request, target, target_role, *, sponsor_company_id=None):
+    """Start a View-As session for the signed-in user and record it.
+
+    A sponsor's session pins the driver's active sponsor to the sponsor's own
+    organization, so the sponsor only ever sees and spends that organization's
+    catalog and points.
+    """
+    role = 'sponsor' if sponsor_company_id is not None else 'admin'
+    session = request.session
+    session[IMPERSONATION_TARGET_KEY] = target.id
+    session[IMPERSONATION_ROLE_KEY] = target_role
+    session[IMPERSONATION_STARTED_KEY] = timezone.now().isoformat()
+    session[IMPERSONATOR_ROLE_KEY] = role
+    session.pop(ACTIVE_SPONSOR_KEY, None)
+    if sponsor_company_id is not None:
+        session[IMPERSONATION_SPONSOR_KEY] = sponsor_company_id
+        session[ACTIVE_SPONSOR_KEY] = sponsor_company_id
+    else:
+        session.pop(IMPERSONATION_SPONSOR_KEY, None)
+    AdminImpersonationEvent.objects.create(
+        admin=request.user,
+        target=target,
+        target_role=target_role,
+        impersonator_role=role,
+        action='start',
+        ip_address=client_ip(request),
+    )
 
 
 def end_impersonation(request, reason, action='invalidate', target=None):
@@ -60,19 +100,23 @@ def end_impersonation(request, reason, action='invalidate', target=None):
             action='start',
         ).first()
         role = start.target_role if start else get_account_type(target) if target else ''
+    by_sponsor = impersonator_role(request.session) == 'sponsor'
     AdminImpersonationEvent.objects.create(
         admin=admin,
         target=target,
         target_role=role,
+        impersonator_role='sponsor' if by_sponsor else 'admin',
         action=action,
         reason=reason,
         ip_address=client_ip(request),
     )
     clear_impersonation(request.session)
+    account = 'sponsor' if by_sponsor else 'administrator'
     request.session[IMPERSONATION_ENDED_KEY] = {
         'active': False,
         'code': reason,
-        'detail': 'The View-As session ended. Return to your administrator account.',
+        'impersonator_role': 'sponsor' if by_sponsor else 'admin',
+        'detail': f'The View-As session ended. Return to your {account} account.',
     }
 
 
@@ -82,6 +126,7 @@ def record_view_as_action(request):
         admin=request.real_user,
         target=request.user,
         target_role=request.session.get(IMPERSONATION_ROLE_KEY) or get_account_type(request.user),
+        impersonator_role=impersonator_role(request.session),
         action='action',
         reason=f'{request.method} {request.path}'[:64],
         ip_address=client_ip(request),
@@ -101,6 +146,7 @@ def impersonation_details(request, target, admin=None):
             'name': admin.get_full_name() or admin.get_username(),
         },
         'target_role': get_account_type(target),
+        'impersonator_role': impersonator_role(request.session),
         'expires_at': expires.isoformat() if expires else None,
     }
 
@@ -149,7 +195,12 @@ class SessionTimeoutMiddleware:
 
 
 class AdminImpersonationMiddleware:
-    """Apply a short-lived, server-validated effective identity to admin requests."""
+    """Apply a short-lived, server-validated effective identity to View-As requests.
+
+    Administrators view as drivers and sponsors; sponsor users view as their
+    own approved drivers. Either way the session is re-checked on every request
+    and ends as soon as the person or the target is no longer eligible.
+    """
 
     blocked_mutation_prefixes = (
         '/api/admin/',
@@ -160,15 +211,37 @@ class AdminImpersonationMiddleware:
         # Reading, clearing, and alert settings belong to the account owner.
         '/api/notifications/',
     )
-    stop_path = '/api/admin/impersonation/stop/'
+    # A sponsor acting as a driver also may not apply to, or switch to, other
+    # sponsors, nor reach sponsor endpoints with the driver's identity.
+    sponsor_blocked_mutation_prefixes = (
+        *blocked_mutation_prefixes,
+        '/api/driver/sponsors/',
+        '/api/sponsor/',
+    )
+    stop_paths = ('/api/admin/impersonation/stop/', '/api/view-as/stop/')
 
     def __init__(self, get_response):
         self.get_response = get_response
+
+    @staticmethod
+    def impersonator_is_eligible(request):
+        """Whether the signed-in person may still hold this View-As session."""
+        user = request.real_user
+        if not user.is_active:
+            return False
+        if impersonator_role(request.session) == 'sponsor':
+            return (
+                get_account_type(user) == 'sponsor'
+                and user.sponsor_account.company_id
+                == request.session.get(IMPERSONATION_SPONSOR_KEY)
+            )
+        return user.is_staff
 
     def __call__(self, request):
         request.real_user = request.user
         audit_write = False
         target_id = request.session.get(IMPERSONATION_TARGET_KEY)
+        by_sponsor = impersonator_role(request.session) == 'sponsor'
         if target_id and not request.real_user.is_authenticated:
             end_impersonation(request, 'view_as_admin_session_ended')
             logout(request)
@@ -178,7 +251,7 @@ class AdminImpersonationMiddleware:
             )
         if target_id and request.real_user.is_authenticated:
             admin_mfa = get_mfa_status(request.real_user)
-            if not request.real_user.is_staff or not request.real_user.is_active:
+            if not self.impersonator_is_eligible(request):
                 end_impersonation(request, 'view_as_admin_ineligible')
                 logout(request)
                 return JsonResponse(
@@ -188,7 +261,7 @@ class AdminImpersonationMiddleware:
             if admin_mfa['required'] and not admin_mfa['enrolled']:
                 end_impersonation(request, 'view_as_admin_mfa_required')
                 target_id = None
-        if target_id and request.real_user.is_authenticated and request.real_user.is_staff:
+        if target_id and request.real_user.is_authenticated:
             try:
                 started = parse_datetime(request.session.get(IMPERSONATION_STARTED_KEY, ''))
             except (TypeError, ValueError):
@@ -197,13 +270,12 @@ class AdminImpersonationMiddleware:
                 started = None
             expired = not started or timezone.now() >= started + IMPERSONATION_DURATION
             target = get_user_model().objects.filter(pk=target_id).first()
-            ineligible = (
-                view_as_eligibility(target)
-                if target
-                else {
-                    'code': 'view_as_target_deleted',
-                }
-            )
+            if not target:
+                ineligible = {'code': 'view_as_target_deleted'}
+            elif by_sponsor:
+                ineligible = sponsor_view_as_eligibility(request.real_user, target)
+            else:
+                ineligible = view_as_eligibility(target)
 
             if expired or ineligible:
                 end_impersonation(
@@ -215,10 +287,20 @@ class AdminImpersonationMiddleware:
             else:
                 request.user = target
                 request.impersonation_active = True
+                if by_sponsor:
+                    # Keep the driver on the sponsor's own catalog and points.
+                    company_id = request.session[IMPERSONATION_SPONSOR_KEY]
+                    if request.session.get(ACTIVE_SPONSOR_KEY) != company_id:
+                        request.session[ACTIVE_SPONSOR_KEY] = company_id
+                blocked = (
+                    self.sponsor_blocked_mutation_prefixes
+                    if by_sponsor
+                    else self.blocked_mutation_prefixes
+                )
                 if (
                     request.method not in ('GET', 'HEAD', 'OPTIONS')
-                    and request.path != self.stop_path
-                    and request.path.startswith(self.blocked_mutation_prefixes)
+                    and request.path not in self.stop_paths
+                    and request.path.startswith(blocked)
                 ):
                     return JsonResponse(
                         {
@@ -226,13 +308,13 @@ class AdminImpersonationMiddleware:
                         },
                         status=403,
                     )
-                # Anything else the administrator changes as this user is
-                # allowed, and recorded against the administrator below.
+                # Anything else changed while viewing as this user is allowed,
+                # and recorded against the person who is viewing below.
                 audit_write = (
                     request.method not in ('GET', 'HEAD', 'OPTIONS')
                     and request.path.startswith('/api/')
                     # Stopping and signing out record their own events.
-                    and request.path not in (self.stop_path, '/api/logout/')
+                    and request.path not in (*self.stop_paths, '/api/logout/')
                 )
 
         # Do not execute a stale target request with the administrator's identity.
@@ -245,7 +327,7 @@ class AdminImpersonationMiddleware:
             and request.path
             not in (
                 '/api/me/',
-                self.stop_path,
+                *self.stop_paths,
                 '/api/logout/',
                 '/api/csrf/',
             )

@@ -232,7 +232,10 @@ def _view_as(scope):
             sponsor=sponsor_name,
             user=_person(event.target, fallback='Deleted user'),
             actor=_person(event.admin, fallback='Deleted user'),
-            action=f'{event.get_action_display()} ({event.get_target_role_display()})',
+            action=(
+                f'{event.get_action_display()} ({event.get_target_role_display()}, '
+                f'by {event.get_impersonator_role_display().lower()})'
+            ),
             reason=event.reason,
         )
 

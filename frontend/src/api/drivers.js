@@ -128,3 +128,8 @@ export function deleteDriverNote(driverId, noteId) {
     readJson,
   );
 }
+
+/** Start viewing as one of the sponsor's approved drivers. */
+export function startSponsorViewAs(driverId) {
+  return request(`/sponsor/drivers/${driverId}/view-as/`, { method: 'POST' }).then(readJson);
+}

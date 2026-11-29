@@ -25,6 +25,8 @@ urlpatterns = [
         AdminImpersonationStopView.as_view(),
         name='admin-impersonation-stop',
     ),
+    # The same stop for everyone who can view as someone, including sponsors.
+    path('view-as/stop/', AdminImpersonationStopView.as_view(), name='view-as-stop'),
     path(
         'admin/sponsor-organizations/',
         AdminSponsorCompanyListView.as_view(),

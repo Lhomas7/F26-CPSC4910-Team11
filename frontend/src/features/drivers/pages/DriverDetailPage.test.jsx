@@ -378,3 +378,27 @@ test('shows the internal notes panel for pending and approved drivers', async ()
   expect(await screen.findByText('No notes about Jamie Rivera yet.')).toBeInTheDocument();
   expect(api.getDriverNotes).toHaveBeenCalledWith(7);
 });
+
+test('a sponsor can view as an approved driver after confirming', async () => {
+  const startImpersonation = jest.fn().mockResolvedValue({});
+  useAuth.mockReturnValue({
+    user: { account_type: 'sponsor', name: 'Pat Sponsor' },
+    startImpersonation,
+  });
+  renderDetail();
+
+  fireEvent.click(await screen.findByRole('button', { name: 'View as driver' }));
+  const dialog = await screen.findByRole('dialog', { name: 'View as Jamie Rivera?' });
+  expect(within(dialog).getByText(/stay signed in as Pat Sponsor/)).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'View as driver' }));
+
+  await waitFor(() => expect(startImpersonation).toHaveBeenCalledWith('7', api.startSponsorViewAs));
+});
+
+test('pending drivers cannot be viewed as', async () => {
+  api.getDriver.mockResolvedValue({ ...driver, status: 'pending' });
+  renderDetail();
+
+  await screen.findByRole('heading', { name: 'Jamie Rivera', level: 2 });
+  expect(screen.queryByRole('button', { name: 'View as driver' })).not.toBeInTheDocument();
+});
