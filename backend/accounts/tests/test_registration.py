@@ -13,6 +13,7 @@ from ..models import (
     RegistrationEmailCode,
     RegistrationSettings,
     SponsorAccount,
+    SponsorCompany,
 )
 from ..services.mfa import MAX_ATTEMPTS
 
@@ -62,6 +63,34 @@ class RegistrationTests(APITestCase):
         self.assertEqual(user.get_full_name(), 'Jamie Rivera')
         self.assertEqual(user.email, 'sponsor@example.com')
         self.assertEqual(user.sponsor_account.company.name, 'Palmetto Freight')
+
+    def test_sponsor_registration_cannot_join_an_existing_organization(self):
+        company = SponsorCompany.objects.create(name='Palmetto Freight')
+        for name in ('Palmetto Freight', 'palmetto  FREIGHT', '  Palmetto Freight '):
+            with self.subTest(company_name=name):
+                data = self.registration_data(
+                    username='intruder', email='intruder@example.com', company_name=name
+                )
+
+                response = self.client.post(self.sponsor_url, data, format='json')
+
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn('already exists', str(response.data['company_name']))
+        self.assertFalse(get_user_model().objects.filter(username='intruder').exists())
+        self.assertFalse(SponsorAccount.objects.filter(company=company).exists())
+        self.assertEqual(SponsorCompany.objects.count(), 1)
+
+    def test_sponsor_registration_creates_a_new_organization(self):
+        SponsorCompany.objects.create(name='Palmetto Freight')
+        data = self.registration_data(
+            username='founder', email='founder@example.com', company_name='Upstate Haulers'
+        )
+
+        response = self.client.post(self.sponsor_url, data, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        account = SponsorAccount.objects.get(user__username='founder')
+        self.assertEqual(account.company.name, 'Upstate Haulers')
 
     def test_sponsor_registration_establishes_authenticated_session(self):
         data = self.registration_data(

@@ -113,7 +113,7 @@ class PasswordPathEnforcementTests(APITestCase):
             'password': WEAK,
             'password_confirm': WEAK,
             'accepted_terms': True,
-            'company_name': 'Path Freight',
+            'company_name': 'Brand New Path Freight',
         }
         data.update(overrides)
         return data
