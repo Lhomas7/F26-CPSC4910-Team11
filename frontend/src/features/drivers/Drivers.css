@@ -129,12 +129,34 @@
   flex-wrap: wrap;
   gap: 0.5rem 1rem;
   justify-content: space-between;
+  border-top: 1px solid var(--line);
+  margin: 1rem 0;
+  padding-top: 0.85rem;
+}
+
+.drivers-bulk-bar .drivers-count {
+  margin: 0;
 }
 
 .drivers-bulk-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.drivers-bulk-actions .button {
+  min-height: 2.25rem;
+  white-space: normal;
+}
+
+@media (max-width: 40.5rem) {
+  .drivers-bulk-actions {
+    width: 100%;
+  }
+
+  .drivers-bulk-actions .button {
+    flex: 1 1 12rem;
+  }
 }
 
 .driver-card-select {

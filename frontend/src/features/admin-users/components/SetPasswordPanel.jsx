@@ -89,7 +89,7 @@ export default function SetPasswordPanel({ userId, name, username, email }) {
   );
 
   return (
-    <section className="card sponsor-detail-card" aria-labelledby="set-password-heading">
+    <section className="card set-password-panel" aria-labelledby="set-password-heading">
       <h2 id="set-password-heading">Set password</h2>
       <p>
         Choose a new password for {name}. They will be signed out on every device and notified by
@@ -102,6 +102,7 @@ export default function SetPasswordPanel({ userId, name, username, email }) {
       )}
       {!open ? (
         <button
+          className="button"
           type="button"
           onClick={() => {
             setNotice('');
@@ -111,7 +112,7 @@ export default function SetPasswordPanel({ userId, name, username, email }) {
           Set a new password
         </button>
       ) : (
-        <form onSubmit={submit} noValidate>
+        <form className="set-password-form" onSubmit={submit} noValidate>
           {errors.detail && (
             <p className="banner banner-error" role="alert">
               {errors.detail}
@@ -125,11 +126,11 @@ export default function SetPasswordPanel({ userId, name, username, email }) {
             'new-password',
           )}
           {field('set-password-own', 'current_password', 'Your password', 'current-password')}
-          <div className="sponsor-detail-actions">
-            <button type="button" onClick={close} disabled={busy}>
+          <div className="set-password-actions">
+            <button className="button" type="button" onClick={close} disabled={busy}>
               Cancel
             </button>
-            <button className="primary" type="submit" disabled={busy}>
+            <button className="button button-primary" type="submit" disabled={busy}>
               {busy ? 'Saving…' : 'Save new password'}
             </button>
           </div>
