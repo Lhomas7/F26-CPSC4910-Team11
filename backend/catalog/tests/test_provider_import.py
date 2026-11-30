@@ -69,6 +69,25 @@ class ProviderImportTests(APITestCase):
         self.assertEqual(client_class.return_value.get_json.call_count, 3)
 
     @patch('catalog.fake_store.ProductProviderClient')
+    def test_browse_without_query_lists_all_demo_products(self, client_class):
+        client_class.return_value.get_json.return_value = [
+            SAMPLE, {**SAMPLE, 'id': 8, 'title': 'Desk Lamp'},
+        ]
+        url = reverse('catalog:sponsor-provider-search')
+        browse = self.client.get(url)
+        self.assertEqual(browse.status_code, 200)
+        self.assertEqual([row['external_product_id'] for row in browse.data], ['7', '8'])
+        self.assertTrue(all(row['inventory_verified'] is False for row in browse.data))
+        client_class.return_value.get_json.assert_called_with('products')
+        # An explicit empty query is still rejected rather than treated as browse.
+        self.assertEqual(self.client.get(url, {'q': ''}).status_code, 400)
+
+    @patch('catalog.fake_store.ProductProviderClient')
+    def test_browse_reports_unavailable_provider(self, client_class):
+        client_class.return_value.get_json.side_effect = ProductProviderError('down')
+        self.assertEqual(self.client.get(reverse('catalog:sponsor-provider-search')).status_code, 502)
+
+    @patch('catalog.fake_store.ProductProviderClient')
     def test_duplicate_import_is_conflict_but_other_sponsor_can_import(self, client_class):
         client_class.return_value.get_json.return_value = SAMPLE
         url = reverse('catalog:sponsor-provider-import', args=[7])

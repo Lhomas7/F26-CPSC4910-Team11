@@ -44,18 +44,20 @@ def get_product(product_id, *, timeout=None):
     return product
 
 
-def search_products(query):
-    if not isinstance(query, str) or not 1 <= len(query.strip()) <= 100:
-        raise ValidationError({'q': 'Enter a search term of 1 to 100 characters.'})
+def list_products():
+    """Every general-audience demo product, for sponsors to browse before importing."""
     products = ProductProviderClient().get_json('products')
     if not isinstance(products, list):
         raise ProductProviderError('Provider returned an invalid product list.')
-    matches = []
-    for raw in products:
-        if (
-            isinstance(raw, dict)
-            and query.casefold().strip() in str(raw.get('title', '')).casefold()
-            and is_general_audience(raw)
-        ):
-            matches.append(normalize_product(raw))
-    return matches[:30]
+    return [
+        normalize_product(raw)
+        for raw in products
+        if isinstance(raw, dict) and is_general_audience(raw)
+    ][:30]
+
+
+def search_products(query):
+    if not isinstance(query, str) or not 1 <= len(query.strip()) <= 100:
+        raise ValidationError({'q': 'Enter a search term of 1 to 100 characters.'})
+    needle = query.casefold().strip()
+    return [product for product in list_products() if needle in product['name'].casefold()]

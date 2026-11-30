@@ -76,6 +76,20 @@ class ProviderGeneralAudienceApiTests(APITestCase):
         self.assertEqual([row['external_product_id'] for row in response.data], ['7'])
 
     @patch('catalog.fake_store.ProductProviderClient')
+    def test_browse_leaves_out_unsuitable_products(self, client_class):
+        client_class.return_value.get_json.return_value = [
+            SAFE,
+            {**SAFE, 'id': 8, 'title': 'Travel Backpack for Beer Cans'},
+            {**SAFE, 'id': 9, 'category': 'adult novelties'},
+            {**SAFE, 'id': 10, 'title': 'Cotton Jacket'},
+        ]
+
+        response = self.client.get(reverse('catalog:sponsor-provider-search'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row['external_product_id'] for row in response.data], ['7', '10'])
+
+    @patch('catalog.fake_store.ProductProviderClient')
     def test_preview_and_import_refuse_unsuitable_products(self, client_class):
         client_class.return_value.get_json.return_value = {
             **SAFE,

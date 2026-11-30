@@ -6,7 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import MFAEnrolled, SponsorAccount
-from catalog.fake_store import get_product, search_products
+from catalog.fake_store import get_product, list_products, search_products
 from catalog.providers import ProductProviderError
 from catalog.serializers import CatalogProductSerializer
 from catalog.services import (
@@ -31,7 +31,11 @@ class SponsorProviderSearchView(APIView):
     def get(self, request):
         sponsor_catalog_scope(request.user)
         try:
-            products = search_products(request.query_params.get('q', ''))
+            # No q: browse the whole demo catalog. An explicit q (even empty) is validated.
+            if 'q' in request.query_params:
+                products = search_products(request.query_params['q'])
+            else:
+                products = list_products()
         except ProductProviderError:
             return Response({'detail': 'Product provider is unavailable.'}, status=502)
         return Response([_provider_response(product) for product in products])
