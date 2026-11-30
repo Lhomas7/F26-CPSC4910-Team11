@@ -32,6 +32,25 @@ export function setUserPassword(userId, { password, password_confirm, current_pa
   }).then(readJson);
 }
 
+/** Permanently delete an account; the admin confirms with their own password. */
+function deleteAccount(path, currentPassword) {
+  return request(path, { method: 'DELETE', body: { current_password: currentPassword } }).then(
+    readJson,
+  );
+}
+
+export function deleteAdminAccount(userId, currentPassword) {
+  return deleteAccount(`/admin/admins/${userId}/`, currentPassword);
+}
+
+export function deleteAdminSponsor(userId, currentPassword) {
+  return deleteAccount(`/admin/sponsors/${userId}/`, currentPassword);
+}
+
+export function deleteAdminDriver(userId, currentPassword) {
+  return deleteAccount(`/admin/drivers/${userId}/`, currentPassword);
+}
+
 export function getAdminSponsor(userId) {
   return request(`/admin/sponsors/${userId}/`).then(readJson);
 }

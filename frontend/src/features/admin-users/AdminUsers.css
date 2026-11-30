@@ -369,3 +369,14 @@
 .driver-sponsors-actions button + button {
   margin-left: 0.4rem;
 }
+
+.delete-account-panel {
+  border-color: var(--danger-line);
+  padding: 1.25rem;
+  min-width: 0;
+}
+
+.delete-account-panel h2 {
+  color: var(--danger-ink);
+  margin-top: 0;
+}

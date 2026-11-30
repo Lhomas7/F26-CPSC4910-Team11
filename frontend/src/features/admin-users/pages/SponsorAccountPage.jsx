@@ -9,6 +9,7 @@ import Avatar from 'components/primitives/Avatar';
 import ConfirmPasswordDialog from 'components/feedback/ConfirmPasswordDialog';
 import StatePanel from 'components/feedback/StatePanel';
 import { fullName } from 'utils/names';
+import DeleteAccountPanel from '../components/DeleteAccountPanel';
 import SetPasswordPanel from '../components/SetPasswordPanel';
 import ViewAsConfirmationDialog from '../components/ViewAsConfirmationDialog';
 import '../AdminUsers.css';
@@ -366,12 +367,21 @@ export default function SponsorAccountPage() {
           )}
         </section>
         {!editing && (
-          <SetPasswordPanel
-            userId={userId}
-            name={name}
-            username={account.username}
-            email={account.email}
-          />
+          <>
+            <SetPasswordPanel
+              userId={userId}
+              name={name}
+              username={account.username}
+              email={account.email}
+            />
+            <DeleteAccountPanel
+              name={name}
+              onDelete={async (password) => {
+                await api.deleteAdminSponsor(userId, password);
+                navigate('/users', { state: { notice: `${name} was deleted.` } });
+              }}
+            />
+          </>
         )}
       </main>
       {confirmingDeactivation && (
