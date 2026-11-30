@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 
 import { useAuth } from 'auth/AuthContext';
 import * as api from 'api';
@@ -38,6 +38,8 @@ const orgsOf = (account) => account.sponsor_orgs || [];
 
 export default function AdminUsersPage() {
   const { user } = useAuth();
+  // Set when an account page sends the admin back here after deleting someone.
+  const notice = useLocation().state?.notice;
   const [query, setQuery] = useState('');
   const [role, setRole] = useState('all');
   const [organization, setOrganization] = useState('all');
@@ -129,6 +131,11 @@ export default function AdminUsersPage() {
         <p className="sr-only" role="status" aria-live="polite">
           {status === 'loading' ? 'Loading users' : `${visibleUsers.length} users shown`}
         </p>
+        {notice && (
+          <p className="banner banner-success" role="status">
+            {notice}
+          </p>
+        )}
         <OrganizationsPanel />
         <RegistrationSettingsPanel />
         <SupportContactPanel />

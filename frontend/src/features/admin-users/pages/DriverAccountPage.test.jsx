@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 import { useAuth } from 'auth/AuthContext';
 import * as api from 'api';
@@ -41,6 +41,10 @@ const organizations = [
 ];
 const startImpersonation = jest.fn();
 
+function UsersRoute() {
+  return <p>{useLocation().state?.notice}</p>;
+}
+
 function renderPage() {
   return render(
     <MemoryRouter
@@ -49,6 +53,7 @@ function renderPage() {
     >
       <Routes>
         <Route path="/users/drivers/:userId" element={<DriverAccountPage />} />
+        <Route path="/users" element={<UsersRoute />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -109,6 +114,21 @@ test('edits and deactivates a driver account', async () => {
     ),
   );
   expect(await screen.findByText('Driver account saved.')).toBeInTheDocument();
+});
+
+test('deletes the driver after the admin confirms and returns to the user list', async () => {
+  api.deleteAdminDriver.mockResolvedValue(null);
+  renderPage();
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete account' }));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.change(within(dialog).getByLabelText('Your current password'), {
+    target: { value: 'AdminPassword123!' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Delete account' }));
+
+  expect(await screen.findByText('Tasha Greene was deleted.')).toBeInTheDocument();
+  expect(api.deleteAdminDriver).toHaveBeenCalledWith('5', 'AdminPassword123!');
 });
 
 test('adds the driver to other sponsors, approved right away', async () => {

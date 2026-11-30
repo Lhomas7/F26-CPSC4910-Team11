@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { useAuth } from 'auth/AuthContext';
 import * as api from 'api';
@@ -10,6 +10,7 @@ import ConfirmPasswordDialog from 'components/feedback/ConfirmPasswordDialog';
 import StatePanel from 'components/feedback/StatePanel';
 import { validateEmail, validateName, validateUsername } from 'utils/accountValidation';
 import { fullName } from 'utils/names';
+import DeleteAccountPanel from '../components/DeleteAccountPanel';
 import SetPasswordPanel from '../components/SetPasswordPanel';
 import '../AdminUsers.css';
 
@@ -26,6 +27,7 @@ function formFrom(account) {
 export default function AdminAccountPage() {
   const { user } = useAuth();
   const { userId } = useParams();
+  const navigate = useNavigate();
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -309,12 +311,21 @@ export default function AdminAccountPage() {
           )}
         </section>
         {!editing && (
-          <SetPasswordPanel
-            userId={userId}
-            name={name}
-            username={account.username}
-            email={account.email}
-          />
+          <>
+            <SetPasswordPanel
+              userId={userId}
+              name={name}
+              username={account.username}
+              email={account.email}
+            />
+            <DeleteAccountPanel
+              name={name}
+              onDelete={async (password) => {
+                await api.deleteAdminAccount(userId, password);
+                navigate('/users', { state: { notice: `${name} was deleted.` } });
+              }}
+            />
+          </>
         )}
       </main>
       {confirmingDeactivation && (

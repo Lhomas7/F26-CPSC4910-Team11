@@ -9,6 +9,7 @@ import Avatar from 'components/primitives/Avatar';
 import ConfirmPasswordDialog from 'components/feedback/ConfirmPasswordDialog';
 import StatePanel from 'components/feedback/StatePanel';
 import DriverSponsorsPanel from '../components/DriverSponsorsPanel';
+import DeleteAccountPanel from '../components/DeleteAccountPanel';
 import SetPasswordPanel from '../components/SetPasswordPanel';
 import ViewAsConfirmationDialog from '../components/ViewAsConfirmationDialog';
 import '../AdminUsers.css';
@@ -356,12 +357,21 @@ export default function DriverAccountPage() {
           onChanged={(updated) => setData((current) => ({ ...current, account: updated }))}
         />
         {!editing && (
-          <SetPasswordPanel
-            userId={userId}
-            name={account.display_name}
-            username={account.username}
-            email={account.email}
-          />
+          <>
+            <SetPasswordPanel
+              userId={userId}
+              name={account.display_name}
+              username={account.username}
+              email={account.email}
+            />
+            <DeleteAccountPanel
+              name={account.display_name}
+              onDelete={async (password) => {
+                await api.deleteAdminDriver(userId, password);
+                navigate('/users', { state: { notice: `${account.display_name} was deleted.` } });
+              }}
+            />
+          </>
         )}
       </main>
       {confirmingDeactivation && (
