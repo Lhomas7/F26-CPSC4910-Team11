@@ -1,22 +1,23 @@
 # Good Driver Incentive Program Database ERD
 
-Reviewed 2026-11-29 against the supplied Team11_DB Workbench metadata exports.
-This snapshot contains **42 tables, 272 columns, and 57 foreign keys**.
-It supersedes the October baseline and catalog-only supplement in the previous version of this document.
+**Team:** 11
 
-Sources: [columns](database/columns.csv), [foreign keys](database/relationships.csv).
-See the [data dictionary](DATABASE_DICTIONARY.md) for every physical type, nullable field,
-exported default, relationship, and the repository comparison.
+**Database:** `Team11_DB`
 
-## Reading the diagram
+**Last reviewed:** November 29, 2026
 
-- Names are actual MySQL table and column names; these are not proposed entities.
-- `PK` reflects the exported primary key; `UK` marks verified full-column single-column unique indexes. Composite unique keys are listed in the dictionary.
-- A required FK has exactly one parent; a nullable FK has zero or one parent.
-- A parent can have zero or many child rows unless an exported full-column unique index limits it to zero or one.
-- Cardinalities now use the actual index export, including one-to-one FK uniqueness.
-- Foreign-key field names label the lines, so actor, owner, and target relationships stay distinguishable.
-- Django ORM deletion policies differ from physical MySQL FK rules; the dictionary lists both.
+The database contains 42 tables, 272 columns, and 57 foreign-key relationships.
+The diagram includes application tables and Django's authentication, permissions,
+administration, session, and migration tables.
+
+## Diagram key
+
+- `PK`: primary key.
+- `FK`: foreign key.
+- `UK`: single-column unique key. Composite unique keys are listed in the [data dictionary](DATABASE_DICTIONARY.md).
+- `nullable`: the column accepts SQL `NULL`.
+- Crow's-foot symbols show relationship cardinality; line labels identify the foreign-key columns.
+- Quoted field annotations give the MySQL type, including length, precision, and unsigned attributes.
 
 ## Complete physical database
 
@@ -437,7 +438,7 @@ erDiagram
     drivers_driver ||--o{ reports_completedsale : driver_id
 ```
 
-## Suggested Lucidchart layout
+## Database areas
 
 | Area | Tables |
 | --- | --- |
@@ -448,15 +449,4 @@ erDiagram
 | Notifications | Notifications, driver/sponsor preferences, sponsor-driver alerts |
 | Django infrastructure | Auth permission/group join tables, content types, admin log, sessions, migrations |
 
-Place `auth_user`, `drivers_driver`, and `accounts_sponsorcompany` near the center; they connect the feature areas.
 Reports and invoices are derived views of completed sales/redemptions, not additional physical tables.
-
-## Additional schema inventories
-
-The corrected exports contain **111 indexes, 22 CHECK constraints, 81 applied migration records, and 0 triggers**.
-Sources: [indexes](database/indexes.csv), [CHECK constraints](database/check_constraints.csv),
-[migration history](database/django_migrations.csv), and [trigger inventory](database/triggers.csv).
-The dictionary includes the verification results and per-table definitions.
-This is an exported snapshot, not a live schema guarantee. Types/defaults have not been exhaustively compared with Django,
-and named CHECK presence/enforcement is compared automatically, not SQL-expression equivalence.
-No live database was queried or modified to generate these documents.
