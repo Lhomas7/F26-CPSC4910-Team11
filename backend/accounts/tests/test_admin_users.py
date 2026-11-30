@@ -1,11 +1,14 @@
 from datetime import timedelta
+from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.utils import timezone
+from reports.models import CompletedSale
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from catalog.models import Redemption, RedemptionItem
 from drivers.models import DriverStatusChange, PointTransaction
 from drivers.testing import add_membership, create_driver, membership_status
 
@@ -431,6 +434,48 @@ class AdminAccountDetailTests(APITestCase):
         self.assertIn('username', response.data)
         self.assertIn('email', response.data)
 
+    def test_admin_can_delete_another_admin_with_password(self):
+        self.client.force_authenticate(self.admin)
+
+        response = self.client.delete(
+            self.detail_url(), {'current_password': 'ExamplePassword123!'}, format='json'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(get_user_model().objects.filter(pk=self.other_admin.pk).exists())
+
+    def test_deleting_an_admin_requires_the_correct_password(self):
+        self.client.force_authenticate(self.admin)
+
+        missing = self.client.delete(self.detail_url(), {}, format='json')
+        wrong = self.client.delete(
+            self.detail_url(), {'current_password': 'WrongPassword123!'}, format='json'
+        )
+
+        self.assertEqual(missing.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(wrong.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('current_password', wrong.data)
+        self.assertTrue(get_user_model().objects.filter(pk=self.other_admin.pk).exists())
+
+    def test_admin_cannot_delete_their_own_account(self):
+        self.client.force_authenticate(self.admin)
+
+        response = self.client.delete(
+            self.detail_url(self.admin), {'current_password': 'ExamplePassword123!'}, format='json'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertTrue(get_user_model().objects.filter(pk=self.admin.pk).exists())
+
+    def test_non_admin_cannot_delete_accounts(self):
+        self.client.force_authenticate(self.driver_user)
+
+        response = self.client.delete(
+            self.detail_url(), {'current_password': 'ExamplePassword123!'}, format='json'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertTrue(get_user_model().objects.filter(pk=self.other_admin.pk).exists())
 
 class AdminSponsorDetailTests(APITestCase):
     @classmethod
@@ -529,6 +574,17 @@ class AdminSponsorDetailTests(APITestCase):
         self.assertIn('username', response.data)
         self.assertIn('email', response.data)
 
+    def test_admin_can_delete_sponsor_and_keep_the_organization(self):
+        self.client.force_authenticate(self.admin)
+
+        response = self.client.delete(
+            self.detail_url(), {'current_password': 'ExamplePassword123!'}, format='json'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(get_user_model().objects.filter(pk=self.sponsor_user.pk).exists())
+        self.assertFalse(SponsorAccount.objects.filter(user_id=self.sponsor_user.pk).exists())
+        self.assertTrue(SponsorCompany.objects.filter(pk=self.company.pk).exists())
 
 class AdminDriverDetailTests(APITestCase):
     @classmethod
@@ -768,6 +824,51 @@ class AdminDriverDetailTests(APITestCase):
         self.assertIn('username', response.data)
         self.assertIn('email', response.data)
 
+    def test_admin_can_delete_driver_with_points_and_purchase_history(self):
+        driver = self.driver_user.driver_profile
+        PointTransaction.objects.create(
+            driver=driver, sponsor=self.company, changed_by_user=self.sponsor_user,
+            point_change=500, reason='Safe driving',
+        )
+        PointTransaction.all_objects.create(
+            driver=driver, sponsor=self.company, changed_by_user=self.sponsor_user,
+            point_change=-20, reason='Undone adjustment', undone_at=timezone.now(),
+        )
+        now = timezone.now()
+        sale = CompletedSale.objects.create(
+            driver=driver, sponsor=self.company, reference='delete-me',
+            gross_amount_usd=Decimal('1.00'), completed_at=now,
+        )
+        redemption = Redemption.objects.create(
+            driver=driver, sponsor=self.company, sale=sale, total_points=100, completed_at=now,
+        )
+        RedemptionItem.objects.create(
+            redemption=redemption, product_name='Mug', unit_price_usd=Decimal('1.00'),
+            unit_points=100,
+        )
+        self.client.force_authenticate(self.admin)
+
+        response = self.client.delete(
+            self.detail_url(), {'current_password': 'ExamplePassword123!'}, format='json'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(get_user_model().objects.filter(pk=self.driver_user.pk).exists())
+        self.assertFalse(PointTransaction.all_objects.filter(driver_id=driver.pk).exists())
+        self.assertFalse(CompletedSale.objects.filter(pk=sale.pk).exists())
+        self.assertFalse(Redemption.objects.filter(pk=redemption.pk).exists())
+        self.assertTrue(SponsorCompany.objects.filter(pk=self.company.pk).exists())
+        self.assertTrue(get_user_model().objects.filter(pk=self.sponsor_user.pk).exists())
+
+    def test_deleting_a_driver_requires_the_correct_password(self):
+        self.client.force_authenticate(self.admin)
+
+        response = self.client.delete(
+            self.detail_url(), {'current_password': 'WrongPassword123!'}, format='json'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(get_user_model().objects.filter(pk=self.driver_user.pk).exists())
 
 class AdminImpersonationTests(APITestCase):
     def setUp(self):

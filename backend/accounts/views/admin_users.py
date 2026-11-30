@@ -36,8 +36,23 @@ from ..serializers import (
     SponsorCompanySerializer,
 )
 from ..services import get_account_type, get_public_user
+from ..services.account_deletion import delete_user_account
 from ..services.impersonation import view_as_eligibility
 from ..services.reauth import current_password_error
+
+
+def delete_account_response(request, account):
+    """Permanently delete an account once the admin confirms their password."""
+    error = current_password_error(request.user, request.data.get('current_password'))
+    if error:
+        return error
+    if request.session.get(IMPERSONATION_TARGET_KEY) == account.pk:
+        return Response(
+            {'detail': 'Stop viewing as this account before deleting it.'},
+            status=status.HTTP_409_CONFLICT,
+        )
+    delete_user_account(account)
+    return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 def deactivation_password_error(request, account):
@@ -278,6 +293,10 @@ class AdminAccountDetailView(APIView):
         return Response(serializer.data)
 
 
+    def delete(self, request, user_id):
+        return delete_account_response(request, self.get_object(request, user_id))
+
+
 @method_decorator(never_cache, name='dispatch')
 class AdminSponsorDetailView(APIView):
     permission_classes = [IsAdminUser, MFAEnrolled]
@@ -308,6 +327,10 @@ class AdminSponsorDetailView(APIView):
         return Response(serializer.data)
 
 
+    def delete(self, request, user_id):
+        return delete_account_response(request, self.get_object(user_id))
+
+
 @method_decorator(never_cache, name='dispatch')
 class AdminDriverDetailView(APIView):
     permission_classes = [IsAdminUser, MFAEnrolled]
@@ -336,6 +359,10 @@ class AdminDriverDetailView(APIView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data)
+
+
+    def delete(self, request, user_id):
+        return delete_account_response(request, self.get_object(user_id))
 
 
 def _driver_user(user_id):
