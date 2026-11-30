@@ -80,6 +80,10 @@
 
 .sponsor-checkboxes input {
   accent-color: var(--accent);
+  flex: 0 0 1.1rem;
+  height: 1.1rem;
+  width: 1.1rem;
+  margin: 0;
 }
 
 .my-sponsors-page {
@@ -97,6 +101,11 @@
 
 .my-sponsors-content h2 {
   margin-top: 0;
+}
+
+.my-sponsors-content > section.card {
+  min-width: 0;
+  padding: 1.25rem;
 }
 
 .my-sponsors-list {
@@ -123,6 +132,13 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 0.75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  flex: 1 1 14rem;
+}
+
+.my-sponsors-item .badge {
+  flex: 0 0 auto;
 }
 
 .my-sponsors-balance {
