@@ -2,7 +2,14 @@
 
 Reviewed against the Sprint 5 repository on October 20, 2026.
 
-## Current graph
+The graph and endpoints below are the historical Sprint 5 audit. For the current
+repository migration endpoints and exported-schema comparison, see the
+[database data dictionary](DATABASE_DICTIONARY.md#repository-migration-endpoints).
+The November 29 export contains all 81 repository/runtime migration names and
+their dependencies. No missing applied migration was found in that snapshot.
+This is an export-based review, not a live migration-plan check.
+
+## Historical Sprint 5 graph
 
 Django orders migrations by their dependencies, not by filename numbers alone.
 Parallel migrations with the same numeric prefix are supported. Preserve
@@ -31,7 +38,7 @@ The diagram abbreviates other dependencies. `drivers.0009` also depends on
 `drivers.0003` removes the old model. That temporary historical model is
 intentional; deleting its migration would break fresh installation.
 
-There is one current leaf in each application:
+At the time of the Sprint 5 audit, the application leaves were:
 
 - `accounts.0013_impersonation_termination_reason`
 - `drivers.0009_encrypt_driver_phone_number`

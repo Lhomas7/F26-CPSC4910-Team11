@@ -36,6 +36,23 @@ const mate = {
 beforeEach(() => api.getTeam.mockResolvedValue([me, mate]));
 afterEach(() => jest.clearAllMocks());
 
+test('deactivates another sponsor with password confirmation and keeps their account in the team', async () => {
+  api.setTeamMemberActive.mockResolvedValue({ ...mate, is_active: false });
+  render(<TeamPanel />);
+
+  expect(screen.queryByRole('button', { name: 'Deactivate Dana Lead' })).not.toBeInTheDocument();
+  await userEvent.click(await screen.findByRole('button', { name: 'Deactivate Sam Mate' }));
+  const dialog = screen.getByRole('dialog', { name: 'Deactivate Sam Mate?' });
+  expect(within(dialog).getByText(/You can reactivate the account later/)).toBeInTheDocument();
+  await userEvent.type(within(dialog).getByLabelText('Your current password'), 'secret');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Deactivate account' }));
+
+  expect(await screen.findByText('Sam Mate can no longer sign in.')).toBeInTheDocument();
+  expect(api.setTeamMemberActive).toHaveBeenCalledWith(2, false, 'secret');
+  expect(screen.getByText('Sam Mate')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Reactivate Sam Mate' })).toBeInTheDocument();
+});
+
 test('adds a teammate after checking the fields and the password', async () => {
   api.createTeamMember.mockResolvedValue({
     ...mate,

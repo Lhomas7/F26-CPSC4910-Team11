@@ -1,7 +1,10 @@
 # Sprint 7 commerce schema supplement
 
-This diagram describes Django models/migrations in this branch, not a verified
-AWS schema export. The older full ERD remains a historical baseline.
+This is the historical Sprint 7 commerce design supplement. For the complete
+current physical schema, use the [database ERD](DATABASE_ERD.md) and
+[data dictionary](DATABASE_DICTIONARY.md), reconciled with the supplied
+Team11_DB metadata on November 29, 2026. The diagram below remains scoped to
+the Sprint 7 implementation and does not include every later field or table.
 
 ```mermaid
 erDiagram

@@ -106,14 +106,14 @@ test('shows each driver’s items, prices, and subtotal', async () => {
   expect(within(alice).getByText('$20.00')).toBeInTheDocument();
   expect(within(alice).getByText('$64.95')).toBeInTheDocument();
   expect(within(alice).getByText(/Fee \(1%\)/)).toBeInTheDocument();
-  expect(within(alice).getByText('$0.6495')).toBeInTheDocument();
+  expect(within(alice).getByText('$0.65')).toBeInTheDocument();
   const bob = screen.getByRole('region', { name: /Bob Driver/ });
   expect(within(bob).getByText('Road Atlas')).toBeInTheDocument();
-  expect(within(bob).getByText('$0.1750')).toBeInTheDocument();
+  expect(within(bob).getByText('$0.18')).toBeInTheDocument();
   const summary = screen.getByRole('group', { name: 'Invoice summary' });
   expect(within(summary).getByText('$82.45')).toBeInTheDocument();
   expect(within(summary).getByText('1%')).toBeInTheDocument();
-  expect(within(summary).getByText('$0.8245')).toBeInTheDocument();
+  expect(within(summary).getByText('$0.82')).toBeInTheDocument();
   expect(screen.getByText('Total fee due (1%)')).toBeInTheDocument();
   expect(screen.getByText(/Nov 1, 2026 – Nov 30, 2026 · 3 sales/)).toBeInTheDocument();
 });
@@ -143,7 +143,6 @@ test('an empty period says so', async () => {
   await build();
   expect(await screen.findByText('No completed sales in this period')).toBeInTheDocument();
   expect((await screen.findAllByText('$0.00')).length).toBeGreaterThan(0);
-  expect(screen.getAllByText('$0.0000').length).toBeGreaterThan(0);
 });
 
 test('builds one invoice for all sponsors, stacked by sponsor', async () => {

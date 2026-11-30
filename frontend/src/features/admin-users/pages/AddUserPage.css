@@ -97,6 +97,28 @@
   font-weight: 400;
 }
 
+/* Sponsor choices are checkboxes, not full-width text fields. */
+.add-user-field .sponsor-checkboxes label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.4rem 0;
+}
+
+.add-user-field .sponsor-checkboxes input[type='checkbox'] {
+  flex: 0 0 1.1rem;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  padding: 0;
+}
+
+.add-user-field .sponsor-checkboxes label span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
 .add-user-field input,
 .add-user-field select {
   background: var(--surface);

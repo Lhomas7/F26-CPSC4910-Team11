@@ -46,17 +46,21 @@ export async function downloadSalesReport(scope, format, signal) {
 }
 
 export function getInvoice({ sponsorId, startDate, endDate }) {
-  const query = queryString({ sponsor_id: sponsorId, start_date: startDate, end_date: endDate });
+  const query = invoiceQuery({ sponsorId, startDate, endDate });
   return request(`/reports/invoices/?${query}`).then(readJson);
 }
 
+// Unlike sales filters, invoices require an explicit "all" sponsor scope.
+function invoiceQuery({ sponsorId, startDate, endDate }, format) {
+  const params = new URLSearchParams(
+    queryString({ start_date: startDate, end_date: endDate, file_format: format }),
+  );
+  if (sponsorId) params.set('sponsor_id', String(sponsorId));
+  return params.toString();
+}
+
 export async function downloadInvoice({ sponsorId, startDate, endDate }, format) {
-  const query = queryString({
-    sponsor_id: sponsorId,
-    start_date: startDate,
-    end_date: endDate,
-    file_format: format,
-  });
+  const query = invoiceQuery({ sponsorId, startDate, endDate }, format);
   const response = await request(`/reports/invoices/export/?${query}`);
   if (!response.ok) await readJson(response);
   const disposition = response.headers.get('Content-Disposition');

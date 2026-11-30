@@ -328,6 +328,39 @@
   margin-bottom: 0.75rem;
 }
 
+.set-password-panel {
+  padding: 1.25rem;
+  min-width: 0;
+}
+
+.set-password-panel h2 {
+  margin-top: 0;
+}
+
+.set-password-form {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.set-password-field input {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  color: var(--ink);
+  font: inherit;
+  min-height: 2.5rem;
+  padding: 0.55rem 0.7rem;
+  width: 100%;
+}
+
+.set-password-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: flex-end;
+}
+
 .set-password-error {
   color: var(--danger-ink);
   font-size: 0.78rem;

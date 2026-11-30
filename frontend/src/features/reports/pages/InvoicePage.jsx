@@ -267,8 +267,8 @@ export default function InvoicePage() {
               </article>
               <article className="stat stat-highlight reports-summary">
                 <span className="stat-label">Total fee due</span>
-                <strong className="stat-value">{money(invoice.total_fee_usd, 4)}</strong>
-                <small className="stat-note">Every driver&apos;s fee added together</small>
+                <strong className="stat-value">{money(invoice.total_fee_usd)}</strong>
+                <small className="stat-note">Exact fees totaled, then rounded to cents</small>
               </article>
             </div>
             {invoice.all_sponsors ? (
@@ -312,7 +312,7 @@ function InvoiceTotal({ invoice, label = 'Invoice total' }) {
       </div>
       <div>
         <dt>Total fee due ({Number(invoice.fee_rate_percent)}%)</dt>
-        <dd>{money(invoice.total_fee_usd, 4)}</dd>
+        <dd>{money(invoice.total_fee_usd)}</dd>
       </div>
     </dl>
   );
@@ -357,7 +357,7 @@ function DriverInvoice({ group, rate, idPrefix = '', Heading = 'h3' }) {
         <p>
           {group.sale_count.toLocaleString('en-US')} {group.sale_count === 1 ? 'sale' : 'sales'} ·
           Subtotal <strong>{money(group.subtotal_usd)}</strong> · Fee ({Number(rate)}%){' '}
-          <strong>{money(group.fee_usd, 4)}</strong>
+          <strong>{money(group.fee_usd)}</strong>
         </p>
       </header>
       <div className="card reports-table-card">

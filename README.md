@@ -188,6 +188,8 @@ F26-CPSC4910-Team11/
 │   └── package-lock.json
 ├── docs/
 │   ├── ACCOUNT_INPUT_VALIDATION.md
+│   ├── database/                # Workbench metadata snapshots and export queries
+│   ├── DATABASE_DICTIONARY.md
 │   ├── DATABASE_ERD.md
 │   ├── DEPLOYMENT.md
 │   ├── LOCAL_DEV_TASKS.md
@@ -624,6 +626,8 @@ See [`docs/PROJECT_TODO.md`](docs/PROJECT_TODO.md) for the detailed engineering,
 - [Account input validation and normalization](docs/ACCOUNT_INPUT_VALIDATION.md)
 - [Session security: device check, timeouts, and sign-out](docs/SESSION_SECURITY.md)
 - [Current database ERD](docs/DATABASE_ERD.md)
+- [Database data dictionary and schema comparison](docs/DATABASE_DICTIONARY.md)
+- [Read-only MySQL schema export queries](docs/database/export_schema.sql)
 - [Deployment, secrets, Docker, and CI/CD](docs/DEPLOYMENT.md)
 - [Frontend-specific development guide](frontend/README.md)
 - [Backend environment template](backend/.env.example)

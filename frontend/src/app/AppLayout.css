@@ -379,7 +379,14 @@
 }
 
 .page-header-actions {
+  align-items: center;
+  display: flex;
   flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .profile-menu-shell {

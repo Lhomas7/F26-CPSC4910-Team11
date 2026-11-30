@@ -1,478 +1,452 @@
 # Good Driver Incentive Program Database ERD
 
-This document began with MySQL Workbench exports from `Team11_DB`. The two
-original diagrams were last fully reviewed on October 6 and need reconciliation
-with later model changes. The Catalog supplement below documents the new
-`catalog.0001_initial` schema; it does not claim a full audit of the older diagrams
-or confirmation that migrations have been applied to the shared database.
+**Team:** 11
 
-## Application data model
+**Database:** `Team11_DB`
 
-This view emphasizes the tables used directly by application features. Django's `auth_user` table is included because application profiles and security records reference it.
+**Last reviewed:** November 29, 2026
 
-```mermaid
-erDiagram
-    AUTH_USER {
-        int id PK
-        varchar password
-        datetime last_login "nullable"
-        boolean is_superuser
-        varchar username UK
-        varchar first_name
-        varchar last_name
-        varchar email "not unique"
-        boolean is_staff
-        boolean is_active
-        datetime date_joined
-    }
+The database contains 42 tables, 272 columns, and 57 foreign-key relationships.
+The diagram includes application tables and Django's authentication, permissions,
+administration, session, and migration tables.
 
-    ACCOUNTS_SPONSORCOMPANY {
-        bigint id PK
-        varchar name UK
-        datetime created_at
-        boolean driver_mfa_required
-    }
+## Diagram key
 
-    ACCOUNTS_SPONSORACCOUNT {
-        bigint id PK
-        datetime created_at
-        int user_id FK, UK
-        bigint company_id FK
-    }
-
-    DRIVERS_DRIVER {
-        bigint id PK
-        varchar name
-        int user_id FK, UK
-        varchar profile_picture "nullable"
-    }
-
-    DRIVERS_DRIVERSPONSORMEMBERSHIP {
-        bigint id PK
-        bigint driver_id FK
-        bigint sponsor_id FK
-        varchar status "pending, approved, rejected, dropped"
-        datetime created_at
-        datetime updated_at
-    }
-
-    ACCOUNTS_MFASETTINGS {
-        bigint id PK
-        blob totp_secret_encrypted "nullable"
-        boolean totp_enabled
-        boolean email_enabled
-        boolean sms_enabled
-        varchar phone_number "nullable"
-        varchar pending_phone_number "nullable"
-        datetime created_at
-        datetime updated_at
-        int user_id FK, UK
-    }
-
-    ACCOUNTS_MFACODE {
-        bigint id PK
-        varchar purpose
-        varchar method
-        varchar code_hash
-        datetime created_at
-        datetime expires_at
-        smallint attempts
-        boolean used
-        int user_id FK
-    }
-
-    ACCOUNTS_MFABACKUPCODE {
-        bigint id PK
-        varchar code_hash
-        datetime created_at
-        datetime used_at "nullable"
-        int user_id FK
-    }
-
-    ACCOUNTS_DRIVERNOTIFICATION {
-        bigint id PK
-        varchar message
-        boolean read
-        datetime created_at
-        bigint driver_id FK
-    }
-
-    ACCOUNTS_LOGINATTEMPT {
-        bigint id PK
-        varchar username "submitted value"
-        datetime timestamp
-        boolean successful
-        int user_id FK "nullable"
-    }
-
-    ACCOUNTS_REGISTRATIONSETTINGS {
-        bigint id PK "single row, id 1"
-        boolean email_verification_required
-        datetime updated_at
-    }
-
-    ACCOUNTS_REGISTRATIONEMAILCODE {
-        bigint id PK
-        varchar email
-        varchar code_hash
-        datetime created_at
-        datetime expires_at
-        smallint attempts
-        boolean used
-    }
-
-    ACCOUNTS_TRUSTEDDEVICE {
-        bigint id PK
-        varchar token_hash "SHA-256 of the browser token"
-        datetime created_at
-        datetime last_used_at
-        int user_id FK
-    }
-
-    ACCOUNTS_ADMINIMPERSONATIONEVENT {
-        bigint id PK
-        varchar target_role
-        varchar action
-        varchar reason "blank for historical events"
-        varchar ip_address "nullable"
-        datetime created_at
-        int admin_id FK "nullable"
-        int target_id FK "nullable"
-    }
-
-    ABOUT_PAGE_ABOUTPAGERELEASE {
-        bigint id PK
-        smallint team_number
-        varchar version_number UK
-        date release_date
-        varchar product_name
-        text product_description
-        datetime created_at
-        datetime updated_at
-    }
-
-    AUTH_USER ||--o| DRIVERS_DRIVER : "has driver profile"
-    AUTH_USER ||--o| ACCOUNTS_SPONSORACCOUNT : "has sponsor account"
-    AUTH_USER ||--o| ACCOUNTS_MFASETTINGS : "has MFA settings"
-    AUTH_USER ||--o{ ACCOUNTS_MFACODE : "receives MFA codes"
-    AUTH_USER ||--o{ ACCOUNTS_MFABACKUPCODE : "has backup codes"
-    AUTH_USER o|--o{ ACCOUNTS_LOGINATTEMPT : "has sign-in attempts"
-    AUTH_USER ||--o{ ACCOUNTS_TRUSTEDDEVICE : "trusts browsers"
-    AUTH_USER o|--o{ ACCOUNTS_ADMINIMPERSONATIONEVENT : "starts view-as events"
-    AUTH_USER o|--o{ ACCOUNTS_ADMINIMPERSONATIONEVENT : "is view-as target"
-    ACCOUNTS_SPONSORCOMPANY ||--o{ ACCOUNTS_SPONSORACCOUNT : "employs"
-    ACCOUNTS_SPONSORCOMPANY ||--o{ DRIVERS_DRIVERSPONSORMEMBERSHIP : "sponsors"
-    DRIVERS_DRIVER ||--o{ DRIVERS_DRIVERSPONSORMEMBERSHIP : "belongs to"
-    DRIVERS_DRIVER ||--o{ ACCOUNTS_DRIVERNOTIFICATION : "receives"
-```
-
-`accounts_loginattempt` stores the submitted username and a nullable `user_id`, so failed attempts for nonexistent usernames can still be recorded while history follows an account through username changes. `accounts_mfabackupcode` rows are one-time-use: `used_at` is set the moment a code is consumed and the full set is replaced (old rows deleted) whenever backup codes are regenerated or every MFA method is disabled. `accounts_adminimpersonationevent` is an append-only view-as audit record; its administrator and target references become null rather than deleting the event when an account is removed. `accounts_registrationsettings` holds a single row of site-wide account creation options. `accounts_registrationemailcode` stores hashed signup verification codes keyed by email address rather than by user, because the account does not exist until the code is accepted. `accounts_trusteddevice` records each browser a user marked as theirs when asked "Is this your device?". It stores only a hash of the random token held in the browser's HttpOnly cookie, and no IP address, user agent, or location (see [Session Security](SESSION_SECURITY.md)). `about_page_aboutpagerelease` is currently independent of the other application tables.
+- `PK`: primary key.
+- `FK`: foreign key.
+- `UK`: single-column unique key. Composite unique keys are listed in the [data dictionary](DATABASE_DICTIONARY.md).
+- `nullable`: the column accepts SQL `NULL`.
+- Crow's-foot symbols show relationship cardinality; line labels identify the foreign-key columns.
+- Quoted field annotations give the MySQL type, including length, precision, and unsigned attributes.
 
 ## Complete physical database
 
-This historical view adds Django's authorization, administration, migration,
-content-type, and session infrastructure. Its 23-table snapshot is not a current
-inventory of every model added since the last full review.
-
 ```mermaid
 erDiagram
-    AUTH_USER {
-        int id PK
-        varchar password
-        datetime last_login "nullable"
-        boolean is_superuser
-        varchar username UK
-        varchar first_name
-        varchar last_name
-        varchar email
-        boolean is_staff
-        boolean is_active
-        datetime date_joined
+    about_page_aboutpagerelease {
+        bigint id PK "bigint"
+        smallint team_number "smallint unsigned"
+        varchar version_number UK "varchar(30)"
+        date release_date "date"
+        varchar product_name "varchar(100)"
+        longtext product_description "longtext"
+        datetime created_at "datetime(6)"
+        datetime updated_at "datetime(6)"
     }
-
-    AUTH_GROUP {
-        int id PK
-        varchar name UK
+    accounts_accountprofile {
+        bigint id PK "bigint"
+        varchar profile_picture "varchar(100); nullable"
+        int user_id FK, UK "int"
     }
-
-    AUTH_PERMISSION {
-        int id PK
-        varchar name
-        int content_type_id FK
-        varchar codename
+    accounts_adminimpersonationevent {
+        bigint id PK "bigint"
+        varchar target_role "varchar(10)"
+        varchar action "varchar(10)"
+        char ip_address "char(39); nullable"
+        datetime created_at "datetime(6)"
+        int admin_id FK "int; nullable"
+        int target_id FK "int; nullable"
+        varchar reason "varchar(64)"
+        varchar impersonator_role "varchar(10)"
     }
-
-    AUTH_USER_GROUPS {
-        bigint id PK
-        int user_id FK
-        int group_id FK
+    accounts_adminpasswordresetevent {
+        bigint id PK "bigint"
+        varchar action "varchar(12)"
+        char ip_address "char(39); nullable"
+        datetime created_at "datetime(6)"
+        int requested_by_id FK "int; nullable"
+        int target_id FK "int; nullable"
     }
-
-    AUTH_USER_USER_PERMISSIONS {
-        bigint id PK
-        int user_id FK
-        int permission_id FK
+    accounts_drivernotificationpreferences {
+        bigint id PK "bigint"
+        tinyint points_added_enabled "tinyint(1)"
+        tinyint points_removed_enabled "tinyint(1)"
+        tinyint email_enabled "tinyint(1)"
+        tinyint sms_enabled "tinyint(1)"
+        datetime updated_at "datetime(6)"
+        bigint driver_id FK, UK "bigint"
+        tinyint new_products_enabled "tinyint(1)"
+        tinyint reward_purchase_enabled "tinyint(1)"
     }
-
-    AUTH_GROUP_PERMISSIONS {
-        bigint id PK
-        int group_id FK
-        int permission_id FK
+    accounts_loginattempt {
+        bigint id PK "bigint"
+        varchar username "varchar(150)"
+        datetime timestamp "datetime(6)"
+        tinyint successful "tinyint(1)"
+        int user_id FK "int; nullable"
     }
-
-    DJANGO_CONTENT_TYPE {
-        int id PK
-        varchar app_label
-        varchar model
+    accounts_mfabackupcode {
+        bigint id PK "bigint"
+        varchar code_hash "varchar(128)"
+        datetime created_at "datetime(6)"
+        datetime used_at "datetime(6); nullable"
+        int user_id FK "int"
     }
-
-    DJANGO_ADMIN_LOG {
-        int id PK
-        datetime action_time
-        text object_id "nullable"
-        varchar object_repr
-        smallint action_flag
-        text change_message
-        int content_type_id FK "nullable"
-        int user_id FK
+    accounts_mfacode {
+        bigint id PK "bigint"
+        varchar purpose "varchar(10)"
+        varchar method "varchar(10)"
+        varchar code_hash "varchar(128)"
+        datetime created_at "datetime(6)"
+        datetime expires_at "datetime(6)"
+        smallint attempts "smallint unsigned"
+        tinyint used "tinyint(1)"
+        int user_id FK "int"
     }
-
-    DJANGO_MIGRATIONS {
-        bigint id PK
-        varchar app
-        varchar name
-        datetime applied
+    accounts_mfasettings {
+        bigint id PK "bigint"
+        longblob totp_secret_encrypted "longblob; nullable"
+        tinyint totp_enabled "tinyint(1)"
+        tinyint email_enabled "tinyint(1)"
+        tinyint sms_enabled "tinyint(1)"
+        longtext phone_number "longtext; nullable"
+        datetime created_at "datetime(6)"
+        datetime updated_at "datetime(6)"
+        int user_id FK, UK "int"
+        longtext pending_phone_number "longtext; nullable"
     }
-
-    DJANGO_SESSION {
-        varchar session_key PK
-        text session_data
-        datetime expire_date
+    accounts_notification {
+        bigint id PK "bigint"
+        varchar category "varchar(20)"
+        varchar message "varchar(1000)"
+        tinyint read "tinyint(1)"
+        datetime created_at "datetime(6)"
+        int user_id FK "int"
     }
-
-    ACCOUNTS_SPONSORCOMPANY {
-        bigint id PK
-        varchar name UK
-        datetime created_at
-        boolean driver_mfa_required
+    accounts_passwordchangeevent {
+        bigint id PK "bigint"
+        varchar username "varchar(150)"
+        varchar change_type "varchar(20)"
+        char ip_address "char(39); nullable"
+        datetime created_at "datetime(6)"
+        int changed_by_id FK "int; nullable"
+        int user_id FK "int; nullable"
     }
-
-    ACCOUNTS_SPONSORACCOUNT {
-        bigint id PK
-        datetime created_at
-        int user_id FK, UK
-        bigint company_id FK
+    accounts_passwordhistory {
+        bigint id PK "bigint"
+        varchar password_hash "varchar(128)"
+        datetime created_at "datetime(6)"
+        int user_id FK "int"
     }
-
-    DRIVERS_DRIVER {
-        bigint id PK
-        varchar name
-        int user_id FK, UK
-        varchar profile_picture "nullable"
+    accounts_registrationemailcode {
+        bigint id PK "bigint"
+        varchar email "varchar(254)"
+        varchar code_hash "varchar(128)"
+        datetime created_at "datetime(6)"
+        datetime expires_at "datetime(6)"
+        smallint attempts "smallint unsigned"
+        tinyint used "tinyint(1)"
     }
-
-    DRIVERS_DRIVERSPONSORMEMBERSHIP {
-        bigint id PK
-        bigint driver_id FK
-        bigint sponsor_id FK
-        varchar status "pending, approved, rejected, dropped"
-        datetime created_at
-        datetime updated_at
+    accounts_registrationsettings {
+        bigint id PK "bigint"
+        tinyint email_verification_required "tinyint(1)"
+        datetime updated_at "datetime(6)"
+        varchar support_email "varchar(254)"
+        varchar support_phone "varchar(16)"
     }
-
-    ACCOUNTS_MFASETTINGS {
-        bigint id PK
-        blob totp_secret_encrypted "nullable"
-        boolean totp_enabled
-        boolean email_enabled
-        boolean sms_enabled
-        varchar phone_number "nullable"
-        varchar pending_phone_number "nullable"
-        datetime created_at
-        datetime updated_at
-        int user_id FK, UK
+    accounts_sponsoraccount {
+        bigint id PK "bigint"
+        datetime created_at "datetime(6)"
+        int user_id FK, UK "int"
+        bigint company_id FK "bigint"
     }
-
-    ACCOUNTS_MFACODE {
-        bigint id PK
-        varchar purpose
-        varchar method
-        varchar code_hash
-        datetime created_at
-        datetime expires_at
-        smallint attempts
-        boolean used
-        int user_id FK
+    accounts_sponsorcompany {
+        bigint id PK "bigint"
+        varchar name UK "varchar(200)"
+        datetime created_at "datetime(6)"
+        tinyint driver_mfa_required "tinyint(1)"
+        int points_per_dollar "int unsigned"
+        varchar contact_email "varchar(254)"
+        varchar contact_phone "varchar(16)"
+        longtext description "longtext"
+        varchar website "varchar(200)"
+        varchar support_contact_name "varchar(100)"
+        varchar support_email "varchar(254)"
+        varchar support_hours "varchar(200)"
+        varchar support_phone "varchar(16)"
+        int max_points_per_transaction "int unsigned; nullable"
+        int min_points_per_transaction "int unsigned; nullable"
+        tinyint is_active "tinyint(1)"
     }
-
-    ACCOUNTS_MFABACKUPCODE {
-        bigint id PK
-        varchar code_hash
-        datetime created_at
-        datetime used_at "nullable"
-        int user_id FK
+    accounts_sponsordriveralert {
+        bigint id PK "bigint"
+        tinyint on_points_added "tinyint(1)"
+        tinyint on_points_removed "tinyint(1)"
+        datetime updated_at "datetime(6)"
+        bigint driver_id FK "bigint"
+        bigint sponsor_account_id FK "bigint"
     }
-
-    ACCOUNTS_DRIVERNOTIFICATION {
-        bigint id PK
-        varchar message
-        boolean read
-        datetime created_at
-        bigint driver_id FK
+    accounts_sponsornotificationpreferences {
+        bigint id PK "bigint"
+        tinyint email_enabled "tinyint(1)"
+        datetime updated_at "datetime(6)"
+        bigint sponsor_account_id FK, UK "bigint"
     }
-
-    ACCOUNTS_LOGINATTEMPT {
-        bigint id PK
-        varchar username "submitted value"
-        datetime timestamp
-        boolean successful
-        int user_id FK "nullable"
+    accounts_trusteddevice {
+        bigint id PK "bigint"
+        varchar token_hash "varchar(64)"
+        datetime created_at "datetime(6)"
+        datetime last_used_at "datetime(6)"
+        int user_id FK "int"
     }
-
-    ACCOUNTS_REGISTRATIONSETTINGS {
-        bigint id PK "single row, id 1"
-        boolean email_verification_required
-        datetime updated_at
+    auth_group {
+        int id PK "int"
+        varchar name UK "varchar(150)"
     }
-
-    ACCOUNTS_REGISTRATIONEMAILCODE {
-        bigint id PK
-        varchar email
-        varchar code_hash
-        datetime created_at
-        datetime expires_at
-        smallint attempts
-        boolean used
+    auth_group_permissions {
+        bigint id PK "bigint"
+        int group_id FK "int"
+        int permission_id FK "int"
     }
-
-    ACCOUNTS_TRUSTEDDEVICE {
-        bigint id PK
-        varchar token_hash "SHA-256 of the browser token"
-        datetime created_at
-        datetime last_used_at
-        int user_id FK
+    auth_permission {
+        int id PK "int"
+        varchar name "varchar(255)"
+        int content_type_id FK "int"
+        varchar codename "varchar(100)"
     }
-
-    ACCOUNTS_ADMINIMPERSONATIONEVENT {
-        bigint id PK
-        varchar target_role
-        varchar action
-        varchar ip_address "nullable"
-        datetime created_at
-        int admin_id FK "nullable"
-        int target_id FK "nullable"
+    auth_user {
+        int id PK "int"
+        varchar password "varchar(128)"
+        datetime last_login "datetime(6); nullable"
+        tinyint is_superuser "tinyint(1)"
+        varchar username UK "varchar(150)"
+        varchar first_name "varchar(150)"
+        varchar last_name "varchar(150)"
+        varchar email "varchar(254)"
+        tinyint is_staff "tinyint(1)"
+        tinyint is_active "tinyint(1)"
+        datetime date_joined "datetime(6)"
     }
-
-    ABOUT_PAGE_ABOUTPAGERELEASE {
-        bigint id PK
-        smallint team_number
-        varchar version_number UK
-        date release_date
-        varchar product_name
-        text product_description
-        datetime created_at
-        datetime updated_at
+    auth_user_groups {
+        bigint id PK "bigint"
+        int user_id FK "int"
+        int group_id FK "int"
     }
-
-    AUTH_USER ||--o| DRIVERS_DRIVER : "has driver profile"
-    AUTH_USER ||--o| ACCOUNTS_SPONSORACCOUNT : "has sponsor account"
-    AUTH_USER ||--o| ACCOUNTS_MFASETTINGS : "has MFA settings"
-    AUTH_USER ||--o{ ACCOUNTS_MFACODE : "receives MFA codes"
-    AUTH_USER ||--o{ ACCOUNTS_MFABACKUPCODE : "has backup codes"
-    AUTH_USER o|--o{ ACCOUNTS_LOGINATTEMPT : "has sign-in attempts"
-    AUTH_USER ||--o{ ACCOUNTS_TRUSTEDDEVICE : "trusts browsers"
-    AUTH_USER o|--o{ ACCOUNTS_ADMINIMPERSONATIONEVENT : "starts view-as events"
-    AUTH_USER o|--o{ ACCOUNTS_ADMINIMPERSONATIONEVENT : "is view-as target"
-    ACCOUNTS_SPONSORCOMPANY ||--o{ ACCOUNTS_SPONSORACCOUNT : "employs"
-    ACCOUNTS_SPONSORCOMPANY ||--o{ DRIVERS_DRIVERSPONSORMEMBERSHIP : "sponsors"
-    DRIVERS_DRIVER ||--o{ DRIVERS_DRIVERSPONSORMEMBERSHIP : "belongs to"
-    DRIVERS_DRIVER ||--o{ ACCOUNTS_DRIVERNOTIFICATION : "receives"
-
-    AUTH_USER ||--o{ AUTH_USER_GROUPS : "belongs through"
-    AUTH_GROUP ||--o{ AUTH_USER_GROUPS : "contains through"
-    AUTH_USER ||--o{ AUTH_USER_USER_PERMISSIONS : "receives through"
-    AUTH_PERMISSION ||--o{ AUTH_USER_USER_PERMISSIONS : "assigned through"
-    AUTH_GROUP ||--o{ AUTH_GROUP_PERMISSIONS : "receives through"
-    AUTH_PERMISSION ||--o{ AUTH_GROUP_PERMISSIONS : "assigned through"
-    DJANGO_CONTENT_TYPE ||--o{ AUTH_PERMISSION : "classifies"
-    DJANGO_CONTENT_TYPE o|--o{ DJANGO_ADMIN_LOG : "classifies"
-    AUTH_USER ||--o{ DJANGO_ADMIN_LOG : "performs"
+    auth_user_user_permissions {
+        bigint id PK "bigint"
+        int user_id FK "int"
+        int permission_id FK "int"
+    }
+    catalog_cancelledcheckout {
+        bigint id PK "bigint"
+        char idempotency_key "char(32)"
+        datetime cancelled_at "datetime(6)"
+        bigint driver_id FK "bigint"
+    }
+    catalog_cartitem {
+        bigint id PK "bigint"
+        datetime added_at "datetime(6)"
+        bigint driver_id FK "bigint"
+        bigint product_id FK "bigint"
+    }
+    catalog_catalogproduct {
+        bigint id PK "bigint"
+        varchar name "varchar(200)"
+        longtext description "longtext"
+        varchar image_url "varchar(2048)"
+        decimal price_usd "decimal(12,2)"
+        tinyint is_available "tinyint(1)"
+        datetime created_at "datetime(6)"
+        datetime updated_at "datetime(6)"
+        bigint sponsor_id FK "bigint"
+        varchar external_product_id "varchar(255); nullable"
+        datetime last_synced_at "datetime(6); nullable"
+        varchar provider "varchar(100); nullable"
+        tinyint is_featured "tinyint(1)"
+    }
+    catalog_redemption {
+        bigint id PK "bigint"
+        bigint total_points "bigint unsigned"
+        datetime completed_at "datetime(6)"
+        bigint driver_id FK "bigint"
+        bigint sale_id FK, UK "bigint"
+        bigint sponsor_id FK "bigint"
+        bigint balance_after "bigint unsigned; nullable"
+        char idempotency_key "char(32); nullable"
+        varchar status "varchar(10)"
+        datetime status_changed_at "datetime(6); nullable"
+        int status_changed_by_id FK "int; nullable"
+    }
+    catalog_redemptionitem {
+        bigint id PK "bigint"
+        varchar product_name "varchar(200)"
+        decimal unit_price_usd "decimal(12,2)"
+        bigint unit_points "bigint unsigned"
+        int quantity "int unsigned"
+        bigint product_id FK "bigint; nullable"
+        bigint redemption_id FK "bigint"
+    }
+    django_admin_log {
+        int id PK "int"
+        datetime action_time "datetime(6)"
+        longtext object_id "longtext; nullable"
+        varchar object_repr "varchar(200)"
+        smallint action_flag "smallint unsigned"
+        longtext change_message "longtext"
+        int content_type_id FK "int; nullable"
+        int user_id FK "int"
+    }
+    django_content_type {
+        int id PK "int"
+        varchar app_label "varchar(100)"
+        varchar model "varchar(100)"
+    }
+    django_migrations {
+        bigint id PK "bigint"
+        varchar app "varchar(255)"
+        varchar name "varchar(255)"
+        datetime applied "datetime(6)"
+    }
+    django_session {
+        varchar session_key PK "varchar(40)"
+        longtext session_data "longtext"
+        datetime expire_date "datetime(6)"
+    }
+    drivers_driver {
+        bigint id PK "bigint"
+        varchar name "varchar(200)"
+        int user_id FK, UK "int"
+        varchar profile_picture "varchar(100); nullable"
+        longtext phone_number "longtext"
+    }
+    drivers_drivernote {
+        bigint id PK "bigint"
+        longtext body "longtext"
+        datetime created_at "datetime(6)"
+        int author_id FK "int; nullable"
+        bigint driver_id FK "bigint"
+        bigint sponsor_id FK "bigint"
+    }
+    drivers_driversponsormembership {
+        bigint id PK "bigint"
+        varchar status "varchar(20)"
+        datetime created_at "datetime(6)"
+        datetime updated_at "datetime(6)"
+        bigint driver_id FK "bigint"
+        bigint sponsor_id FK "bigint"
+        varchar employee_id "varchar(50)"
+        date hire_date "date; nullable"
+        varchar vehicle "varchar(100)"
+    }
+    drivers_driverstatuschange {
+        bigint id PK "bigint"
+        varchar action "varchar(20)"
+        varchar reason "varchar(500)"
+        datetime changed_at "datetime(6)"
+        int changed_by_user_id FK "int; nullable"
+        bigint driver_id FK "bigint"
+        bigint sponsor_id FK "bigint"
+    }
+    drivers_pointtransaction {
+        bigint id PK "bigint"
+        int point_change "int"
+        varchar reason "varchar(500)"
+        datetime changed_at "datetime(6)"
+        int changed_by_user_id FK "int; nullable"
+        bigint driver_id FK "bigint"
+        bigint sponsor_id FK "bigint"
+        datetime undone_at "datetime(6); nullable"
+        int undone_by_user_id FK "int; nullable"
+    }
+    drivers_recurringpointrule {
+        bigint id PK "bigint"
+        int points "int"
+        varchar reason "varchar(500)"
+        varchar frequency "varchar(10)"
+        tinyint is_active "tinyint(1)"
+        varchar last_run_period "varchar(20)"
+        datetime last_run_at "datetime(6); nullable"
+        datetime created_at "datetime(6)"
+        int created_by_id FK "int; nullable"
+        bigint sponsor_id FK "bigint"
+    }
+    drivers_sponsorbehavior {
+        bigint id PK "bigint"
+        varchar kind "varchar(10)"
+        varchar description "varchar(200)"
+        int point_value "int unsigned"
+        datetime created_at "datetime(6)"
+        bigint sponsor_id FK "bigint"
+    }
+    reports_completedsale {
+        bigint id PK "bigint"
+        varchar reference UK "varchar(100)"
+        decimal gross_amount_usd "decimal(12,2)"
+        decimal project_share_usd "decimal(14,4)"
+        datetime completed_at "datetime(6)"
+        datetime recorded_at "datetime(6)"
+        bigint driver_id FK "bigint"
+        bigint sponsor_id FK "bigint"
+        datetime cancelled_at "datetime(6); nullable"
+    }
+    auth_user ||--o| accounts_accountprofile : user_id
+    auth_user |o--o{ accounts_adminimpersonationevent : admin_id
+    auth_user |o--o{ accounts_adminimpersonationevent : target_id
+    auth_user |o--o{ accounts_adminpasswordresetevent : requested_by_id
+    auth_user |o--o{ accounts_adminpasswordresetevent : target_id
+    drivers_driver ||--o| accounts_drivernotificationpreferences : driver_id
+    auth_user |o--o{ accounts_loginattempt : user_id
+    auth_user ||--o{ accounts_mfabackupcode : user_id
+    auth_user ||--o{ accounts_mfacode : user_id
+    auth_user ||--o| accounts_mfasettings : user_id
+    auth_user ||--o{ accounts_notification : user_id
+    auth_user |o--o{ accounts_passwordchangeevent : changed_by_id
+    auth_user |o--o{ accounts_passwordchangeevent : user_id
+    auth_user ||--o{ accounts_passwordhistory : user_id
+    accounts_sponsorcompany ||--o{ accounts_sponsoraccount : company_id
+    auth_user ||--o| accounts_sponsoraccount : user_id
+    drivers_driver ||--o{ accounts_sponsordriveralert : driver_id
+    accounts_sponsoraccount ||--o{ accounts_sponsordriveralert : sponsor_account_id
+    accounts_sponsoraccount ||--o| accounts_sponsornotificationpreferences : sponsor_account_id
+    auth_user ||--o{ accounts_trusteddevice : user_id
+    auth_permission ||--o{ auth_group_permissions : permission_id
+    auth_group ||--o{ auth_group_permissions : group_id
+    django_content_type ||--o{ auth_permission : content_type_id
+    auth_group ||--o{ auth_user_groups : group_id
+    auth_user ||--o{ auth_user_groups : user_id
+    auth_permission ||--o{ auth_user_user_permissions : permission_id
+    auth_user ||--o{ auth_user_user_permissions : user_id
+    drivers_driver ||--o{ catalog_cancelledcheckout : driver_id
+    drivers_driver ||--o{ catalog_cartitem : driver_id
+    catalog_catalogproduct ||--o{ catalog_cartitem : product_id
+    accounts_sponsorcompany ||--o{ catalog_catalogproduct : sponsor_id
+    drivers_driver ||--o{ catalog_redemption : driver_id
+    reports_completedsale ||--o| catalog_redemption : sale_id
+    accounts_sponsorcompany ||--o{ catalog_redemption : sponsor_id
+    auth_user |o--o{ catalog_redemption : status_changed_by_id
+    catalog_catalogproduct |o--o{ catalog_redemptionitem : product_id
+    catalog_redemption ||--o{ catalog_redemptionitem : redemption_id
+    django_content_type |o--o{ django_admin_log : content_type_id
+    auth_user ||--o{ django_admin_log : user_id
+    auth_user ||--o| drivers_driver : user_id
+    auth_user |o--o{ drivers_drivernote : author_id
+    drivers_driver ||--o{ drivers_drivernote : driver_id
+    accounts_sponsorcompany ||--o{ drivers_drivernote : sponsor_id
+    drivers_driver ||--o{ drivers_driversponsormembership : driver_id
+    accounts_sponsorcompany ||--o{ drivers_driversponsormembership : sponsor_id
+    auth_user |o--o{ drivers_driverstatuschange : changed_by_user_id
+    drivers_driver ||--o{ drivers_driverstatuschange : driver_id
+    accounts_sponsorcompany ||--o{ drivers_driverstatuschange : sponsor_id
+    auth_user |o--o{ drivers_pointtransaction : changed_by_user_id
+    accounts_sponsorcompany ||--o{ drivers_pointtransaction : sponsor_id
+    auth_user |o--o{ drivers_pointtransaction : undone_by_user_id
+    drivers_driver ||--o{ drivers_pointtransaction : driver_id
+    auth_user |o--o{ drivers_recurringpointrule : created_by_id
+    accounts_sponsorcompany ||--o{ drivers_recurringpointrule : sponsor_id
+    accounts_sponsorcompany ||--o{ drivers_sponsorbehavior : sponsor_id
+    accounts_sponsorcompany ||--o{ reports_completedsale : sponsor_id
+    drivers_driver ||--o{ reports_completedsale : driver_id
 ```
 
-## Catalog schema supplement — October 21, 2026
+## Database areas
 
-This additive table is defined by `catalog.0001_initial`. Each product belongs
-to exactly one sponsor organization; an organization can offer zero or many
-products. The foreign key protects the sponsor from deletion while products exist.
+| Area | Tables |
+| --- | --- |
+| Identity and security | `auth_user`, `accounts_accountprofile`, MFA, password, registration, trusted-device and login tables |
+| Organizations and enrollment | `accounts_sponsorcompany`, `accounts_sponsoraccount`, `drivers_driver`, `drivers_driversponsormembership` |
+| Driver operations and points | Driver notes, status changes, point transactions, sponsor behaviors, recurring rules |
+| Catalog, checkout and reporting | Products, cart items, cancelled checkouts, redemptions, redemption items, completed sales |
+| Notifications | Notifications, driver/sponsor preferences, sponsor-driver alerts |
+| Django infrastructure | Auth permission/group join tables, content types, admin log, sessions, migrations |
 
-```mermaid
-erDiagram
-    ACCOUNTS_SPONSORCOMPANY ||--o{ CATALOG_CATALOGPRODUCT : "offers"
-    ACCOUNTS_SPONSORCOMPANY {
-        bigint id PK
-        int points_per_dollar "default 100, range 1..100000"
-    }
-    CATALOG_CATALOGPRODUCT {
-        bigint id PK
-        bigint sponsor_id FK
-        varchar name "required, max 200"
-        text description "optional, max 5000 in validation"
-        varchar image_url "optional HTTPS URL, max 2048"
-        decimal price_usd "12 digits, 2 decimal places, nonnegative"
-        boolean is_available "manual, default true"
-        datetime created_at
-        datetime updated_at
-    }
-```
-
-`catalog_sponsor_available_idx` indexes (`sponsor_id`, `is_available`). Database
-checks enforce nonnegative prices and nonempty names. HTTPS URL validation and
-whitespace-only-name validation are application-level rules, not SQL checks.
-Prices are USD. `accounts.0014_sponsor_catalog_rate` adds the organization-wide
-`points_per_dollar` field shown above (other organization fields are omitted
-from this supplement). A database check enforces the range 1..100000; existing
-organizations receive 100. Point cost is derived, not stored:
-`ceil(price_usd * points_per_dollar)` using Decimal arithmetic. Changing the
-rate does not change Driver ledger balances. Availability is independent of
-affordability and does not claim live provider inventory. This supplement
-describes migrations in the repository, not a verified live-database export.
-
-## Composite unique constraints and indexes
-
-Mermaid ER diagrams cannot fully express every composite index, so these constraints supplement the diagrams:
-
-| Table                            | Columns                             | Constraint or index         |
-| -------------------------------- | ----------------------------------- | --------------------------- |
-| `accounts_loginattempt`          | `user_id`, `timestamp` (descending) | Non-unique composite index  |
-| `accounts_mfacode`               | `user_id`, `purpose`, `used`        | Non-unique composite index  |
-| `accounts_registrationemailcode` | `email`, `used`                     | Non-unique composite index  |
-| `accounts_trusteddevice`         | `user_id`, `token_hash`             | Non-unique composite index  |
-| `auth_group_permissions`         | `group_id`, `permission_id`         | Composite unique constraint |
-| `auth_permission`                | `content_type_id`, `codename`       | Composite unique constraint |
-| `auth_user_groups`               | `user_id`, `group_id`               | Composite unique constraint |
-| `auth_user_user_permissions`     | `user_id`, `permission_id`          | Composite unique constraint |
-| `django_content_type`            | `app_label`, `model`                | Composite unique constraint |
-| `django_session`                 | `expire_date`                       | Non-unique index            |
-
-Foreign-key indexes and single-column unique indexes are shown by `FK` and `UK` markers in the diagrams.
-
-## Scope
-
-The following proposed entities from the earlier WIP diagram are not currently deployed and are intentionally excluded from the current-state ERD:
-
-- Admin user profile
-- Driver application
-- Purchase order
-- Order item
-- Point transaction
-- Audit user
-
-They should be maintained separately in a future-state or planned-schema diagram until corresponding Django models and migrations are implemented.
-
----
-
-_Original diagrams last fully reviewed: 2026-10-06. Catalog supplement added: 2026-10-21._
-
-For the current repository's cart, provider fields, redemption snapshots, and
-report linkage, see [the Sprint 7 commerce schema supplement](SPRINT7_COMMERCE_SCHEMA.md).
-The historical scope/exclusion list above does not describe those newer models.
+Reports and invoices are derived views of completed sales/redemptions, not additional physical tables.
