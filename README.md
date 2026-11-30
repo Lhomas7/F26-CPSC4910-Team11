@@ -2,7 +2,7 @@
 
 The Good Driver Incentive Program is a full-stack web application for rewarding safe driving. Drivers maintain profiles and participate in sponsor programs, sponsors manage enrolled drivers, and administrators manage accounts and program information.
 
-This repository is maintained by **CPSC 4910 Team 11**.
+This repository is maintained by **Academic Technical Debt — CPSC 4910 Team 11**.
 
 > [!IMPORTANT]
 > Never commit database passwords, Django secret keys, MFA encryption keys, provider credentials, or populated `.env` files. Use the checked-in `.env.example` files as templates and share real values through an approved private channel.
@@ -42,6 +42,7 @@ This repository is maintained by **CPSC 4910 Team 11**.
     - [Frontend](#frontend-1)
   - [Git and release workflow](#git-and-release-workflow)
   - [Documentation](#documentation)
+  - [License and acknowledgements](#license-and-acknowledgements)
   - [Security notes](#security-notes)
   - [Troubleshooting](#troubleshooting)
 
@@ -199,6 +200,9 @@ F26-CPSC4910-Team11/
 │   └── SESSION_SECURITY.md
 ├── .dockerignore
 ├── .gitignore
+├── ACKNOWLEDGEMENTS.md
+├── LICENSE
+├── NOTICE.md
 ├── docker-compose.yml
 ├── dev.py                       # Cross-platform setup, checks, and launch tasks
 ├── pyproject.toml               # Development task paths and Ruff configuration
@@ -635,6 +639,19 @@ See [`docs/PROJECT_TODO.md`](docs/PROJECT_TODO.md) for the detailed engineering,
 - API schema and a full data dictionary remain planned under `docs/`.
 - Lucidchart is the collaborative source for DFDs, ERDs, and context diagrams; exported versions should be committed under `docs/diagrams/`.
 
+## License and acknowledgements
+
+The team's original software, documentation, and assets are source-available
+under the [PolyForm Strict License 1.0.0](LICENSE), except where separate terms
+apply. The license permits specified noncommercial uses but does not grant
+permission to modify or redistribute the software.
+
+See [NOTICE.md](NOTICE.md) for the license scope, academic context, and additional
+permissions; [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md) for contributor credits;
+and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for included third-party
+material. Third-party dependencies retain their own licenses. Application Terms
+of Service and the Privacy Notice are separate from this source-code license.
+
 ## Security notes
 
 - Never commit `.env` files or credentials.
@@ -724,4 +741,4 @@ Another process is using port 3000. Stop that process and restart React, or upda
 
 ---
 
-_Last updated: 2026-10-06._
+_Last updated: 2026-11-30._
