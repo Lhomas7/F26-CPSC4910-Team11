@@ -457,8 +457,8 @@ function SalesReportsSession({ user }) {
               </article>
               <article className="stat stat-highlight reports-summary">
                 <span className="stat-label">Project share ({rate}%)</span>
-                <strong className="stat-value">{money(report.summary.project_share_usd, 4)}</strong>
-                <small className="stat-note">Exact {rate}% share, including fractional cents</small>
+                <strong className="stat-value">{money(report.summary.project_share_usd)}</strong>
+                <small className="stat-note">{rate}% share, displayed to the nearest cent</small>
               </article>
             </div>
             {report.results.length === 0 ? (
@@ -511,7 +511,7 @@ function SalesReportsSession({ user }) {
                         </ReportCell>
                         <ReportCell label="Gross sales">{money(row.gross_sales_usd, 2)}</ReportCell>
                         <ReportCell label={`Project share (${rate}%)`}>
-                          {money(row.project_share_usd, 4)}
+                          {money(row.project_share_usd)}
                         </ReportCell>
                       </tr>
                     ))}
@@ -603,7 +603,7 @@ function SaleDetailTable({ rows, caption, rate }) {
               </ReportCell>
               <ReportCell label="Gross sale">{money(row.gross_sales_usd, 2)}</ReportCell>
               <ReportCell label={`Project share (${rate}%)`}>
-                {money(row.project_share_usd, 4)}
+                {money(row.project_share_usd)}
               </ReportCell>
             </tr>
           ))}

@@ -63,7 +63,7 @@ test('runs an all-sponsor report and displays audited totals', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Run report' }));
   expect(await screen.findByText('Alpha Logistics')).toBeInTheDocument();
   expect(screen.getByText('$140.00')).toBeInTheDocument();
-  expect(screen.getByText('$1.4000')).toBeInTheDocument();
+  expect(screen.getByText('$1.40')).toBeInTheDocument();
   expect(api.getSalesReport).toHaveBeenCalledWith({
     groupBy: 'sponsor',
     sponsorId: 'all',
@@ -86,7 +86,9 @@ test('exports the displayed report scope after changing a draft filter', async (
 
   const dialog = screen.getByRole('dialog', { name: 'Export sales report' });
   expect(within(dialog).getByRole('button', { name: 'Download CSV (UTF-8)' })).toBeInTheDocument();
-  expect(within(dialog).getByRole('button', { name: 'Download CSV (Excel-compatible)' })).toBeInTheDocument();
+  expect(
+    within(dialog).getByRole('button', { name: 'Download CSV (Excel-compatible)' }),
+  ).toBeInTheDocument();
   expect(within(dialog).getByRole('button', { name: 'Download HTML' })).toBeInTheDocument();
   expect(within(dialog).getByRole('button', { name: 'Download PDF' })).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Download Excel' }));
@@ -242,7 +244,12 @@ test('detail view lists each sale inside the chosen date range', async () => {
   api.getSalesReport.mockResolvedValue({
     ...sponsorReport,
     count: 1,
-    scope: { group_by: 'sponsor', view: 'detail', start_date: '2026-11-01', end_date: '2026-11-30' },
+    scope: {
+      group_by: 'sponsor',
+      view: 'detail',
+      start_date: '2026-11-01',
+      end_date: '2026-11-30',
+    },
     results: [
       {
         id: 41,
@@ -265,7 +272,7 @@ test('detail view lists each sale inside the chosen date range', async () => {
   const table = await screen.findByRole('table');
   expect(within(table).getByText('REDEMPTION-41')).toBeInTheDocument();
   expect(within(table).getByText('Alice Driver')).toBeInTheDocument();
-  expect(within(table).getByText('$0.2000')).toBeInTheDocument();
+  expect(within(table).getByText('$0.20')).toBeInTheDocument();
   expect(
     screen.getByText(/Each sale · Nov 1, 2026 – Nov 30, 2026/, { selector: 'p' }),
   ).toBeInTheDocument();

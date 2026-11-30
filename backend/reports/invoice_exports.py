@@ -7,6 +7,7 @@ and add the combined totals.
 
 import csv
 from datetime import UTC
+from decimal import Decimal, ROUND_HALF_UP
 from io import BytesIO
 from xml.sax.saxutils import escape
 
@@ -35,8 +36,8 @@ def _usd(value):
 
 
 def _fee(value):
-    """The project fee keeps fractional cents, like the sales report's project share."""
-    return format(value, '.4f')
+    """Round the final displayed fee to cents without changing the audit amount."""
+    return format(value.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP), '.2f')
 
 
 def _when(value):
@@ -56,7 +57,7 @@ def invoice_data(invoice):
             'sale_count': invoice.sale_count,
             'total_usd': _usd(invoice.total_usd),
             'fee_rate_percent': str(invoice.fee_rate_percent),
-            'total_fee_usd': _fee(invoice.total_fee_usd),
+            'total_fee_usd': format(invoice.total_fee_usd, '.4f'),
             'invoices': [invoice_data(one) for one in invoice.invoices],
         }
     scope = invoice.scope
@@ -68,13 +69,13 @@ def invoice_data(invoice):
         'sale_count': invoice.sale_count,
         'total_usd': _usd(invoice.total_usd),
         'fee_rate_percent': str(invoice.fee_rate_percent),
-        'total_fee_usd': _fee(invoice.total_fee_usd),
+        'total_fee_usd': format(invoice.total_fee_usd, '.4f'),
         'drivers': [
             {
                 'driver': {'id': group.driver_id, 'name': group.name, 'username': group.username},
                 'sale_count': group.sale_count,
                 'subtotal_usd': _usd(group.subtotal_usd),
-                'fee_usd': _fee(group.fee_usd),
+                'fee_usd': format(group.fee_usd, '.4f'),
                 'items': [
                     {
                         'reference': line.reference,

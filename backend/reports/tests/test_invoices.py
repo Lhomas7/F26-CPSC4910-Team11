@@ -257,12 +257,12 @@ class InvoiceDriverFeeTests(InvoiceTestData):
         params = {'sponsor_id': self.alpha.pk}
         csv_response = self.client.get(self.export_url, {**params, 'file_format': 'csv'})
         rows = list(csv.reader(StringIO(csv_response.content.decode('utf-8-sig'))))
-        self.assertIn(['Fee (1.00%): Alice Driver', '', '', '', '', '', '', '0.6495'], rows)
-        self.assertIn(['Fee (1.00%): Bob Driver', '', '', '', '', '', '', '0.1750'], rows)
+        self.assertIn(['Fee (1.00%): Alice Driver', '', '', '', '', '', '', '0.65'], rows)
+        self.assertIn(['Fee (1.00%): Bob Driver', '', '', '', '', '', '', '0.18'], rows)
 
         html = self.client.get(self.export_url, {**params, 'file_format': 'html'})
         self.assertContains(html, 'Fee (1.00%)')
-        self.assertContains(html, '$0.6495')
+        self.assertContains(html, '$0.65')
 
         pdf = self.client.get(self.export_url, {**params, 'file_format': 'pdf'})
         self.assertEqual(pdf.status_code, 200)
@@ -301,14 +301,14 @@ class InvoiceTotalFeeTests(InvoiceTestData):
                 ['Completed sales', '4'],
                 ['Total sales (USD)', '82.45'],
                 ['Fee rate', '1.00%'],
-                ['Total fee due (USD)', '0.8245'],
+                ['Total fee due (USD)', '0.82'],
             ],
         )
-        self.assertEqual(rows[-1], ['Total fee due (1.00%)', '', '', '', '', '', '', '0.8245'])
+        self.assertEqual(rows[-1], ['Total fee due (1.00%)', '', '', '', '', '', '', '0.82'])
 
         html = self.client.get(self.export_url, {**params, 'file_format': 'html'})
         self.assertContains(html, 'Invoice summary')
-        self.assertContains(html, 'Total fee due (1.00%): $0.8245')
+        self.assertContains(html, 'Total fee due (1.00%): $0.82')
 
         pdf = self.client.get(self.export_url, {**params, 'file_format': 'pdf'})
         self.assertEqual(pdf.status_code, 200)
