@@ -112,7 +112,9 @@ It bounds response size and time, rejects redirects and non-JSON responses,
 and converts network failures to `ProductProviderError`. The Fake Store adapter
 maps `/products` and `/products/<id>` into validated catalog fields.
 
-Sponsors can search titles at `GET /api/sponsor/catalog/provider/products/?q=...`,
+Sponsors can browse every general-audience demo product at
+`GET /api/sponsor/catalog/provider/products/` (no `q`), search titles with
+`?q=...` (an explicit empty `q` is a 400),
 preview an item at `GET /api/sponsor/catalog/provider/products/<id>/`, and
 import it with an empty `POST /api/sponsor/catalog/provider/products/<id>/import/`.
 Import fetches fresh details, assigns Sponsor ownership on the server, and

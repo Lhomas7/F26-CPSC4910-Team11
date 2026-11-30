@@ -143,8 +143,11 @@ export function createProduct(product) {
   );
 }
 
-export function searchProviderProducts(query) {
-  return request(`/sponsor/catalog/provider/products/?q=${encodeURIComponent(query.trim())}`)
+// With no query, lists every general-audience demo product for browsing.
+export function searchProviderProducts(query = '') {
+  const term = query.trim();
+  const suffix = term ? `?q=${encodeURIComponent(term)}` : '';
+  return request(`/sponsor/catalog/provider/products/${suffix}`)
     .then(readJson)
     .then((products) => {
       if (!Array.isArray(products) || !products.every(isProviderProduct)) {
